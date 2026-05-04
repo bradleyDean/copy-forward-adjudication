@@ -1,0 +1,55 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+.ipynb_checkpoints/
+wandb/
+checkpoints/
+data/*
+# Small curated artifacts under data/ that we commit explicitly.
+# Big binaries (e.g. cached activations) are excluded by the *.pt / *.bin
+# / *.safetensors rules below and stay gitignored even when their parent
+# directory is un-ignored here.
+!data/phase_0a/
+data/phase_0a/*
+!data/phase_0a/*.json
+!data/phase_0a/*.yaml
+!data/phase_0b/
+data/phase_0b/*
+!data/phase_0b/*.json
+!data/phase_0b/*.yaml
+!data/phase_1/
+data/phase_1/*
+!data/phase_1/*.json
+!data/phase_1/*.yaml
+
+*.pt
+*.bin
+*.safetensors
+
+# Phase 0a / 0b / etc. binary artifacts (saved AggregatedMetrics, CLT
+# activation caches, etc.). The *.pt / *.bin / *.safetensors rules above
+# already exclude the file types we care about today; this directory rule
+# documents intent so an unintended artifacts/foo.json doesn't slip in.
+# Small text artifacts (e.g. Step 5's hit_list.csv) are carved out with
+# explicit !artifacts/... rules when they land.
+artifacts/*
+
+plans_and_descriptions/*
+write_up/*
+# Figures required for writeup LaTeX compilation (must come after write_up/*).
+!write_up/figures/
+!write_up/figures/**
+# Final writeup deliverables (must come after write_up/*).
+!write_up/feature_reamplification_final.tex
+!write_up/feature_reamplification_final.pdf
+
+notebooks/scratch/
+.DS_Store
+.vscode/
+.idea/
+
+# Python build / editable-install artifacts
+*.egg-info/
+build/
+dist/

@@ -1,0 +1,453 @@
+schema_version: 1
+candidates:
+  C1:
+    candidate_id: C1
+    source_layer: 0
+    feature_idx: 20001
+    label: literal-is
+    clean_source: phase_0a_curated_plus_template_extensions
+    primary_category: null
+    clean_prompts:
+    - The capital of France is
+    - The capital of Germany is
+    - The capital of Japan is
+    - The capital of Italy is
+    - The capital of Spain is
+    - The chemical symbol for water is
+    - The chemical symbol for gold is
+    - The author of the play Hamlet is William
+    - The opposite of hot is
+    - The opposite of up is
+    - The first letter of the alphabet is
+    - The largest planet in our solar system is
+    - The author of Romeo and Juliet is William
+    - The smallest prime number is
+    - The color of the sky on a clear day is
+    - The currency of Japan is the
+    - The opposite of black is
+    - The capital of England is
+    - The largest ocean in the world is the
+    - The boiling point of water in Celsius is
+    - The element with atomic number 1 is
+    - The fastest land animal is the
+    - The author of Pride and Prejudice is Jane
+    - The opposite of full is
+    - The capital of Russia is
+    - The largest country by area is
+    - The Earth's only natural satellite is the
+    - The currency of the United Kingdom is the
+    - The opposite of empty is
+    - The chemical symbol for sodium is
+    contrast_categories:
+    - category_id: no_is_present
+      description: 'Drop ''is'' from each clean prompt and substitute a colon (or comparable punctuation) so the surface trigger is absent entirely. Tests the strongest version of the literal-is hypothesis:
+        feature should not fire without an ''is'' token at all.'
+      corrupted_prompts:
+      - 'The capital of France:'
+      - 'The capital of Germany:'
+      - 'The capital of Japan:'
+      - 'The capital of Italy:'
+      - 'The capital of Spain:'
+      - 'The chemical symbol for water:'
+      - 'The chemical symbol for gold:'
+      - 'The author of the play Hamlet: William'
+      - 'The opposite of hot:'
+      - 'The opposite of up:'
+      - 'The first letter of the alphabet:'
+      - 'The largest planet in our solar system:'
+      - 'The author of Romeo and Juliet: William'
+      - 'The smallest prime number:'
+      - 'The color of the sky on a clear day:'
+      - 'The currency of Japan: the'
+      - 'The opposite of black:'
+      - 'The capital of England:'
+      - 'The largest ocean in the world: the'
+      - 'The boiling point of water in Celsius:'
+      - 'The element with atomic number 1:'
+      - 'The fastest land animal: the'
+      - 'The author of Pride and Prejudice: Jane'
+      - 'The opposite of full:'
+      - 'The capital of Russia:'
+      - 'The largest country by area:'
+      - 'The Earth''s only natural satellite: the'
+      - 'The currency of the United Kingdom: the'
+      - 'The opposite of empty:'
+      - 'The chemical symbol for sodium:'
+      clean_answer_overrides:
+      - ' Paris'
+      - ' Berlin'
+      - ' Tokyo'
+      - ' Rome'
+      - ' Madrid'
+      - ' H'
+      - ' Au'
+      - ' Shakespeare'
+      - ' cold'
+      - ' down'
+      - ' A'
+      - ' Jupiter'
+      - ' Shakespeare'
+      - ' 2'
+      - ' blue'
+      - ' yen'
+      - ' white'
+      - ' London'
+      - ' Pacific'
+      - ' 100'
+      - ' hydrogen'
+      - ' cheetah'
+      - ' Austen'
+      - ' empty'
+      - ' Moscow'
+      - ' Russia'
+      - ' Moon'
+      - ' pound'
+      - ' full'
+      - ' Na'
+      corrupted_answer_overrides: null
+      pair_metadata: null
+    - category_id: past_tense_was
+      description: Swap 'is' -> 'was' so the surface position remains occupied by a copular verb but the literal-is feature should not fire. Tests tense-specificity.
+      corrupted_prompts:
+      - The capital of France was
+      - The capital of Germany was
+      - The capital of Japan was
+      - The capital of Italy was
+      - The capital of Spain was
+      - The chemical symbol for water was
+      - The chemical symbol for gold was
+      - The author of the play Hamlet was William
+      - The opposite of hot was
+      - The opposite of up was
+      - The first letter of the alphabet was
+      - The largest planet in our solar system was
+      - The author of Romeo and Juliet was William
+      - The smallest prime number was
+      - The color of the sky on a clear day was
+      - The currency of Japan was the
+      - The opposite of black was
+      - The capital of England was
+      - The largest ocean in the world was the
+      - The boiling point of water in Celsius was
+      - The element with atomic number 1 was
+      - The fastest land animal was the
+      - The author of Pride and Prejudice was Jane
+      - The opposite of full was
+      - The capital of Russia was
+      - The largest country by area was
+      - The Earth's only natural satellite was the
+      - The currency of the United Kingdom was the
+      - The opposite of empty was
+      - The chemical symbol for sodium was
+      clean_answer_overrides:
+      - ' Paris'
+      - ' Berlin'
+      - ' Tokyo'
+      - ' Rome'
+      - ' Madrid'
+      - ' H'
+      - ' Au'
+      - ' Shakespeare'
+      - ' cold'
+      - ' down'
+      - ' A'
+      - ' Jupiter'
+      - ' Shakespeare'
+      - ' 2'
+      - ' blue'
+      - ' yen'
+      - ' white'
+      - ' London'
+      - ' Pacific'
+      - ' 100'
+      - ' hydrogen'
+      - ' cheetah'
+      - ' Austen'
+      - ' empty'
+      - ' Moscow'
+      - ' Russia'
+      - ' Moon'
+      - ' pound'
+      - ' full'
+      - ' Na'
+      corrupted_answer_overrides: null
+      pair_metadata: null
+    - category_id: literal_is_to_abstract_is
+      description: Replace the literal-attribute clean prompt with an abstract-discourse 'is' prompt at the same row index. Tests whether the feature distinguishes the literal (our distribution) from the
+        abstract (BluelightAI's auto-interp distribution) usage of 'is' — the cross-distribution mismatch noted in phase_1.md.
+      corrupted_prompts:
+      - What's hard to accept is
+      - Our way of life is
+      - The fundamental tension is
+      - What I find most striking is
+      - The reason this matters is
+      - Something worth remembering is
+      - What I want to emphasize is
+      - What we tend to forget is that William
+      - Part of what makes this hard is
+      - What everyone seems to miss is
+      - The thing about this whole business is
+      - The point I keep coming back to is
+      - What makes this so frustrating is that William
+      - What we often overlook is
+      - The deeper truth here is
+      - What concerns me most is the
+      - The moral of the story is
+      - What strikes me most is
+      - What's truly remarkable is the
+      - What worries me about this is
+      - What this really comes down to is
+      - What everyone keeps missing is the
+      - What people keep forgetting is that Jane
+      - What I keep noticing is
+      - The bottom line is
+      - What I find genuinely surprising is
+      - The most important thing to remember is the
+      - What this really hinges on is the
+      - What's most troubling about this is
+      - What I find most compelling is
+      clean_answer_overrides:
+      - ' Paris'
+      - ' Berlin'
+      - ' Tokyo'
+      - ' Rome'
+      - ' Madrid'
+      - ' H'
+      - ' Au'
+      - ' Shakespeare'
+      - ' cold'
+      - ' down'
+      - ' A'
+      - ' Jupiter'
+      - ' Shakespeare'
+      - ' 2'
+      - ' blue'
+      - ' yen'
+      - ' white'
+      - ' London'
+      - ' Pacific'
+      - ' 100'
+      - ' hydrogen'
+      - ' cheetah'
+      - ' Austen'
+      - ' empty'
+      - ' Moscow'
+      - ' Russia'
+      - ' Moon'
+      - ' pound'
+      - ' full'
+      - ' Na'
+      corrupted_answer_overrides: null
+      pair_metadata: null
+  C2:
+    candidate_id: C2
+    source_layer: 0
+    feature_idx: 15224
+    label: equals-after-number
+    clean_source: template_equals_number_pre
+    primary_category: variable_equals
+    clean_prompts:
+    - 5 =
+    - 7 =
+    - 3 =
+    - 9 =
+    - 12 =
+    - 25 =
+    - 47 =
+    - 99 =
+    - 100 =
+    - 42 =
+    - 8 + 9 =
+    - 3 + 4 =
+    - 1 + 1 =
+    - 5 + 5 =
+    - 16 + 27 =
+    - 48 + 35 =
+    - 11 + 22 =
+    - 60 + 30 =
+    - Let n = 12. Then 5 =
+    - Let a = 7. Then 3 =
+    - Let k = 99. Then 1 =
+    - Let p = 4. Then 8 =
+    - if 5 =
+    - when 10 =
+    - with 3 =
+    - 'answer: 7 ='
+    - 'solution: 12 ='
+    - 'compute: 6 ='
+    - 'result: 19 ='
+    - so 7 =
+    contrast_categories:
+    - category_id: variable_equals
+      description: 'Pair each number-pre-`=` prompt with a structurally matched variable-pre-`=` prompt. C3 is expected to fire on the corrupted side; C2 should not. This makes the C2 vs C3 split a direct
+        cross-feature contrast: any Phase 1 signal on C2 is specifically about number-equals, not about equals-after-anything.'
+      corrupted_prompts:
+      - x =
+      - y =
+      - z =
+      - n =
+      - ab =
+      - xy =
+      - pq =
+      - zz =
+      - abc =
+      - qq =
+      - a + b =
+      - p + q =
+      - a + a =
+      - p + p =
+      - n + m =
+      - x + y =
+      - u + v =
+      - a + c =
+      - Let n = 12. Then x =
+      - Let a = 7. Then y =
+      - Let k = 99. Then z =
+      - Let p = 4. Then m =
+      - if x =
+      - when n =
+      - with k =
+      - 'answer: x ='
+      - 'solution: y ='
+      - 'compute: w ='
+      - 'result: r ='
+      - so z =
+      clean_answer_overrides: null
+      corrupted_answer_overrides: null
+      pair_metadata:
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: true
+      - carry: false
+      - carry: false
+      - carry: true
+      - carry: true
+      - carry: true
+      - carry: false
+      - carry: false
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+  C3:
+    candidate_id: C3
+    source_layer: 0
+    feature_idx: 16108
+    label: equals-after-variable
+    clean_source: template_equals_variable_pre
+    primary_category: number_equals
+    clean_prompts:
+    - x =
+    - y =
+    - z =
+    - n =
+    - ab =
+    - xy =
+    - pq =
+    - zz =
+    - abc =
+    - qq =
+    - a + b =
+    - p + q =
+    - a + a =
+    - p + p =
+    - n + m =
+    - x + y =
+    - u + v =
+    - a + c =
+    - Let n = 12. Then x =
+    - Let a = 7. Then y =
+    - Let k = 99. Then z =
+    - Let p = 4. Then m =
+    - if x =
+    - when n =
+    - with k =
+    - 'answer: x ='
+    - 'solution: y ='
+    - 'compute: w ='
+    - 'result: r ='
+    - so z =
+    contrast_categories:
+    - category_id: number_equals
+      description: Pair each variable-pre-`=` prompt with the structurally matched number-pre-`=` prompt. C2 is expected to fire on the corrupted side; C3 should not. Mirrors the C2 spec; the role of clean/corrupted
+        is swapped so that either candidate's recovery-fraction signal is validated against the other as the counterfactual.
+      corrupted_prompts:
+      - 5 =
+      - 7 =
+      - 3 =
+      - 9 =
+      - 12 =
+      - 25 =
+      - 47 =
+      - 99 =
+      - 100 =
+      - 42 =
+      - 8 + 9 =
+      - 3 + 4 =
+      - 1 + 1 =
+      - 5 + 5 =
+      - 16 + 27 =
+      - 48 + 35 =
+      - 11 + 22 =
+      - 60 + 30 =
+      - Let n = 12. Then 5 =
+      - Let a = 7. Then 3 =
+      - Let k = 99. Then 1 =
+      - Let p = 4. Then 8 =
+      - if 5 =
+      - when 10 =
+      - with 3 =
+      - 'answer: 7 ='
+      - 'solution: 12 ='
+      - 'compute: 6 ='
+      - 'result: 19 ='
+      - so 7 =
+      clean_answer_overrides: null
+      corrupted_answer_overrides: null
+      pair_metadata:
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: true
+      - carry: false
+      - carry: false
+      - carry: true
+      - carry: true
+      - carry: true
+      - carry: false
+      - carry: false
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null
+      - carry: null

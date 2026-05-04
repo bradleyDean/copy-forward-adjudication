@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "phase": "1",
+  "freeze_downstream_attn": false,
+  "candidates": {
+    "C1": {
+      "label": "literal-is",
+      "source_layer": 0,
+      "feature_idx": 20001,
+      "primary_category": "no_is_present",
+      "primary_quality_score": 1.0,
+      "n_pairs_scored": 7,
+      "peak_writer_layer": 23,
+      "top_writer_layers": [
+        23,
+        21,
+        20
+      ],
+      "peak_mean_recovery": 0.4117305874824524,
+      "peak_std_recovery": 0.4474201798439026,
+      "outcome": "1B",
+      "outcome_rationale": "Peak L23 with peak_mean_r=0.412 and peak_std_r=0.447; layers_above_05=[], only L23 clears 0.3 with the surrounding L17-L22 ramp all in the 0.05-0.20 mid-range and large cross-pair disagreement -- the textbook broad-plateau signal."
+    },
+    "C2": {
+      "label": "equals-after-number",
+      "source_layer": 0,
+      "feature_idx": 15224,
+      "primary_category": "variable_equals",
+      "primary_quality_score": 0.7937005259840998,
+      "n_pairs_scored": 4,
+      "peak_writer_layer": 21,
+      "top_writer_layers": [
+        21,
+        22,
+        25
+      ],
+      "peak_mean_recovery": 0.430620014667511,
+      "peak_std_recovery": 0.04336252063512802,
+      "outcome": "1B",
+      "outcome_rationale": "Peak L21 with peak_mean_r=0.431 and peak_std_r=0.043; layers_above_05=[], but [21, 22] both clear 0.3 in a tight cluster with consistent recovery across all 4 surviving pairs -- 1A-like in structure but assigned 1B because the peak does not clear the 0.5 threshold (small-n caveat: variable_equals correctness filter killed 26/30 pairs)."
+    },
+    "C3": {
+      "label": "equals-after-variable",
+      "source_layer": 0,
+      "feature_idx": 16108,
+      "primary_category": "number_equals",
+      "primary_quality_score": 0.0,
+      "n_pairs_scored": 4,
+      "peak_writer_layer": 21,
+      "top_writer_layers": [
+        21,
+        22,
+        20
+      ],
+      "peak_mean_recovery": 0.3792167901992798,
+      "peak_std_recovery": 0.03688390552997589,
+      "outcome": "",
+      "outcome_rationale": "Outcome left empty: ContrastQualityReport quality_score=0.000 (n_good_pairs=0/4) means CLT-side verification failed on the surviving subset, so the patching numbers (peak L21, peak_mean_r=0.379) are not a measurement of C3's writer layer. The number_equals correctness filter killed 26/30 pairs and the surviving 4 do not fire C3 at the target. Resolution requires a larger pool that survives the filter and yields quality_score > 0.5."
+    }
+  }
+}

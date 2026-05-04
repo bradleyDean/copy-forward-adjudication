@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "candidates": [
+    {
+      "candidate_id": "C1",
+      "label": "literal-is",
+      "source_layer": 0,
+      "feature_idx": 20001,
+      "bluelightai_explorer_url": "https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=20001",
+      "auto_interp_label": "the word 'is' before abstract / philosophical descriptions (off-distribution; on Phase 0a's curated set the feature behaves as a literal-attribute 'is' detector)",
+      "clean_source": "phase_0a_curated_plus_template_extensions",
+      "n_clean_prompts": 30,
+      "registered_categories": [
+        "no_is_present",
+        "past_tense_was",
+        "literal_is_to_abstract_is"
+      ],
+      "primary_category": null
+    },
+    {
+      "candidate_id": "C2",
+      "label": "equals-after-number",
+      "source_layer": 0,
+      "feature_idx": 15224,
+      "bluelightai_explorer_url": "https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=15224",
+      "auto_interp_label": "an equals sign '=' (and variants =\\, =( ) after a number",
+      "clean_source": "template_equals_number_pre",
+      "n_clean_prompts": 30,
+      "registered_categories": [
+        "variable_equals"
+      ],
+      "primary_category": "variable_equals"
+    },
+    {
+      "candidate_id": "C3",
+      "label": "equals-after-variable",
+      "source_layer": 0,
+      "feature_idx": 16108,
+      "bluelightai_explorer_url": "https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=16108",
+      "auto_interp_label": "an equals sign after a variable or non-numerical symbol",
+      "clean_source": "template_equals_variable_pre",
+      "n_clean_prompts": 30,
+      "registered_categories": [
+        "number_equals"
+      ],
+      "primary_category": "number_equals"
+    }
+  ],
+  "notes": "primary_category fields are null at render-time; the experiment notebook (Step 6 Part E) selects each candidate's primary_category empirically via score_contrast_category and records the result in data/phase_1/final_writers.json (created post-Phase-1)."
+}

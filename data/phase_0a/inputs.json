@@ -1,0 +1,269 @@
+{
+  "prompts": [
+    {
+      "text": "59+63=",
+      "category": "arith_2d",
+      "answer": "122"
+    },
+    {
+      "text": "75+72=",
+      "category": "arith_2d",
+      "answer": "147"
+    },
+    {
+      "text": "61+48=",
+      "category": "arith_2d",
+      "answer": "109"
+    },
+    {
+      "text": "71+55=",
+      "category": "arith_2d",
+      "answer": "126"
+    },
+    {
+      "text": "84+37=",
+      "category": "arith_2d",
+      "answer": "121"
+    },
+    {
+      "text": "42+78=",
+      "category": "arith_2d",
+      "answer": "120"
+    },
+    {
+      "text": "87+28=",
+      "category": "arith_2d",
+      "answer": "115"
+    },
+    {
+      "text": "19+97=",
+      "category": "arith_2d",
+      "answer": "116"
+    },
+    {
+      "text": "52+70=",
+      "category": "arith_2d",
+      "answer": "122"
+    },
+    {
+      "text": "81+22=",
+      "category": "arith_2d",
+      "answer": "103"
+    },
+    {
+      "text": "50+88=",
+      "category": "arith_2d",
+      "answer": "138"
+    },
+    {
+      "text": "91+36=",
+      "category": "arith_2d",
+      "answer": "127"
+    },
+    {
+      "text": "66+76=",
+      "category": "arith_2d",
+      "answer": "142"
+    },
+    {
+      "text": "43+17=",
+      "category": "arith_2d",
+      "answer": "60"
+    },
+    {
+      "text": "73+52=",
+      "category": "arith_2d",
+      "answer": "125"
+    },
+    {
+      "text": "82+38=",
+      "category": "arith_2d",
+      "answer": "120"
+    },
+    {
+      "text": "40+28=",
+      "category": "arith_2d",
+      "answer": "68"
+    },
+    {
+      "text": "79+67=",
+      "category": "arith_2d",
+      "answer": "146"
+    },
+    {
+      "text": "21+20=",
+      "category": "arith_2d",
+      "answer": "41"
+    },
+    {
+      "text": "50+75=",
+      "category": "arith_2d",
+      "answer": "125"
+    },
+    {
+      "text": "48+80=",
+      "category": "arith_2d",
+      "answer": "128"
+    },
+    {
+      "text": "80+52=",
+      "category": "arith_2d",
+      "answer": "132"
+    },
+    {
+      "text": "79+36=",
+      "category": "arith_2d",
+      "answer": "115"
+    },
+    {
+      "text": "87+80=",
+      "category": "arith_2d",
+      "answer": "167"
+    },
+    {
+      "text": "85+46=",
+      "category": "arith_2d",
+      "answer": "131"
+    },
+    {
+      "text": "2+9=",
+      "category": "arith_1d",
+      "answer": "11"
+    },
+    {
+      "text": "1+4=",
+      "category": "arith_1d",
+      "answer": "5"
+    },
+    {
+      "text": "1+7=",
+      "category": "arith_1d",
+      "answer": "8"
+    },
+    {
+      "text": "7+7=",
+      "category": "arith_1d",
+      "answer": "14"
+    },
+    {
+      "text": "6+3=",
+      "category": "arith_1d",
+      "answer": "9"
+    },
+    {
+      "text": "6+9=",
+      "category": "arith_1d",
+      "answer": "15"
+    },
+    {
+      "text": "4+3=",
+      "category": "arith_1d",
+      "answer": "7"
+    },
+    {
+      "text": "9+1=",
+      "category": "arith_1d",
+      "answer": "10"
+    },
+    {
+      "text": "17+1=",
+      "category": "arith_mixed",
+      "answer": "18"
+    },
+    {
+      "text": "0+13=",
+      "category": "arith_mixed",
+      "answer": "13"
+    },
+    {
+      "text": "The capital of France is",
+      "category": "nonarith",
+      "answer": " Paris"
+    },
+    {
+      "text": "The capital of Germany is",
+      "category": "nonarith",
+      "answer": " Berlin"
+    },
+    {
+      "text": "The capital of Japan is",
+      "category": "nonarith",
+      "answer": " Tokyo"
+    },
+    {
+      "text": "The capital of Italy is",
+      "category": "nonarith",
+      "answer": " Rome"
+    },
+    {
+      "text": "The capital of Spain is",
+      "category": "nonarith",
+      "answer": " Madrid"
+    },
+    {
+      "text": "Water freezes at zero degrees",
+      "category": "nonarith",
+      "answer": " Celsius"
+    },
+    {
+      "text": "The chemical symbol for water is",
+      "category": "nonarith",
+      "answer": " H"
+    },
+    {
+      "text": "The chemical symbol for gold is",
+      "category": "nonarith",
+      "answer": " Au"
+    },
+    {
+      "text": "The first president of the United States was George",
+      "category": "nonarith",
+      "answer": " Washington"
+    },
+    {
+      "text": "The author of the play Hamlet is William",
+      "category": "nonarith",
+      "answer": " Shakespeare"
+    },
+    {
+      "text": "Shakespeare wrote Romeo and",
+      "category": "nonarith",
+      "answer": " Juliet"
+    },
+    {
+      "text": "The opposite of hot is",
+      "category": "nonarith",
+      "answer": " cold"
+    },
+    {
+      "text": "The opposite of up is",
+      "category": "nonarith",
+      "answer": " down"
+    },
+    {
+      "text": "Two plus two equals",
+      "category": "nonarith",
+      "answer": " four"
+    },
+    {
+      "text": "A triangle has three",
+      "category": "nonarith",
+      "answer": " sides"
+    },
+    {
+      "text": "A year has twelve",
+      "category": "nonarith",
+      "answer": " months"
+    },
+    {
+      "text": "A week has seven",
+      "category": "nonarith",
+      "answer": " days"
+    },
+    {
+      "text": "The sun rises in the",
+      "category": "nonarith",
+      "answer": " east"
+    }
+  ]
+}

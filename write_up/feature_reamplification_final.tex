@@ -1,0 +1,1464 @@
+\documentclass[10pt,a4paper]{article}
+
+% ---- Packages ----------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[top=0.75in,bottom=0.75in,left=0.85in,right=0.85in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{parskip}          % block paragraphs, no indent
+\usepackage{setspace}
+\usepackage{titlesec}
+
+% ---- Caption style -----------------------------------------------------------
+\captionsetup{font=small}
+
+% ---- Title block -------------------------------------------------------------
+\title{\textbf{Does Cross-Layer Re-amplification Imply Copy-Forward?\\
+An MLP Output-Level Causal Pipeline for CLTs}}
+\author{Bradley Lignoski \\
+\small Whiting School of Engineering, Johns Hopkins University}
+\date{}
+
+% ---- Section style -----------------------------------------------------------
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+% Tighten vertical space around section/subsection headings
+\titlespacing*{\section}     {0pt}{8pt plus 2pt minus 2pt}{4pt plus 1pt}
+\titlespacing*{\subsection}  {0pt}{6pt plus 2pt minus 1pt}{3pt plus 1pt}
+
+% ---- Float placement parameters ----------------------------------------------
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.75}
+
+% ---- Paragraph spacing -------------------------------------------------------
+% parskip default (~\baselineskip) is generous; halve it
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+% ---- 1. Abstract -------------------------------------------------------------
+\section{Abstract}
+
+Two independent findings observe that features in trained transformer LLMs persist or grow
+across many layers but disagree on the underlying mechanism: cross-layer transcoders (CLTs)
+and the attribution-graph methodology built on them (Ameisen et al.\ 2025) implicitly
+endorse single-MLP copy-forward (Phenomenon~1), while macro-scale evidence of
+cosine-aligned late-layer MLP writes (Csord\'{a}s, Manning \& Potts 2025) is consistent with
+distributed late-layer refinement, in which many small independent MLP contributions produce
+the same residual-stream signature without requiring single-edge upstream-to-downstream MLP
+delivery (Phenomenon~2).
+Because the two framings are observationally indistinguishable at the macro scale, we
+evaluate per-feature on three CLT-identified candidates in Qwen3-0.6B-Base using
+direct-effect activation patching (to localize each candidate's writer layer) and two-stage
+MLP-only path patching (to test whether that writer is delivered by a single upstream MLP).
+The paper's first contribution is methodological: \textbf{we develop and validate a
+per-feature, Phenomenon~1 vs Phenomenon~2 adjudication pipeline, then we illustrate it on
+three CLT-identified candidates as a small-$N$ pilot}, with results that are themselves
+suggestive but whose scale-up is the natural next step.
+We summarise the verdicts with a per-feature outcome taxonomy
+(W-peak / W-plateau / W-late $\times$ S-edge / S-plateau / S-cold) over the
+recovery-fraction metric, usable on any base model-CLT pair.
+Both evaluated feature candidates result in W-plateau $\times$ S-cold.
+Writer-layer recovery is broad rather than single-peaked, and no MLP-to-MLP edge clears our
+$\gtrsim 0.4$ S-edge threshold (peak $\bar{r}_{i,j} = 0.12$).
+For these three candidates, no single MLP-to-MLP edge supports copy-forward.
+A prediction tying CLT decoder structure to the causal writer layer is satisfied at
+single-layer resolution on the one candidate where the prediction is sharp enough to
+evaluate: the CLT and the base model agree on \textit{which} layer is the writer but
+disagree on \textit{how} the writer's input arrives.
+The result implies that attribution-graph edges asserting upstream-to-downstream MLP delivery
+should be backed by per-edge causal evidence at the base model's MLP-output level, not only
+by feature-level perturbation or behavioral validation, before being treated as load-bearing
+for circuit-level interpretability or alignment claims.
+
+% ---- 2. Introduction and Background -----------------------------------------
+\section{Introduction and Background}
+
+\subsection{Motivation}
+
+The transformer residual stream is a shared additive channel. At every layer $\ell$ and
+every token position $t$, the residual update is
+%
+\[
+  h_{\ell+1}(t) = h_\ell(t) + a_\ell(t) + m_\ell(t),
+\]
+%
+where $a_\ell$ and $m_\ell$ are the layer's attention and MLP outputs (Elhage et al.\ 2021).
+Because the channel is linear and additive, any later sublayer can read any earlier
+sublayer's write directly through the residual stream. That is, inter-layer distance
+measured in layer index is not necessarily indicative of distance in information path.
+
+A consequence is that many features in transformers are linearly decodable across a
+contiguous span of layers, and a feature's activation can persist long after the layer that
+originally introduced it.
+Late-layer sublayer writes tend to be positively cosine-aligned with the residual stream to
+which they are added. Multiple consecutive MLPs each contribute writes in directions that
+already agree with what the residual encodes, so the model's prediction-relevant content
+appears to be strengthened rather than overwritten as depth increases (Csord\'{a}s, Manning
+\& Potts 2025).
+
+We use \textit{re-amplification} as a deliberately mechanism-agnostic term for these 
+observations, made precise at the per-feature level: a feature direction $d_f$ (in our case a
+CLT decoder direction) is re-amplified when two or more distinct MLP layers contribute writes
+that are positively aligned with $d_f$ at the target token, so that the residual stream's
+signed projection onto $d_f$ at the target token,
+$\langle h_\ell(t^\ast),\, d_f \rangle$,
+grows or persists across the corresponding depth window. This definition deliberately picks
+out what is observed: repeated aligned MLP contributions to the same feature direction,
+without specifying how those contributions are produced.
+
+This paper investigates whether each successive aligned write is causally driven by the
+earlier ones (\textbf{Phenomenon~1}) or is independently produced from shared upstream
+signal (\textbf{Phenomenon~2}).
+
+\subsection{Two Competing Framings}
+
+Two framings of cross-layer re-amplification appear in independent prior work. Both predict
+the same macro-scale signatures, but they disagree about the underlying mechanism.
+
+\textbf{Phenomenon 1: copy-forward re-amplification.}
+A late MLP, $\mathrm{MLP}_j$ reads an earlier MLP, $\mathrm{MLP}_i$'s residual write and
+writes a boosted or transformed copy of the same content.
+$\mathrm{MLP}_j$'s contribution causally depends on $\mathrm{MLP}_i$'s.
+This is the framing implied by Anthropic's Circuit Tracing line of work (Ameisen et al.\
+2025), in which cross-layer transcoders (CLTs) infer attribution-graph paths that span many
+layers and read naturally as upstream-to-downstream feature transfer.
+
+\textbf{Phenomenon 2: independent / redundant recomputation.}
+Two layers $\mathrm{MLP}_i$ and $\mathrm{MLP}_j$ each independently recompute aligned
+residual contributions from shared upstream signal without one depending on the other.
+Their writes overlap geometrically in the residual stream but are causally disjoint.
+This is the framing most consistent with Csord\'{a}s, Manning \& Potts (2025), who frame
+the late-layer cosine alignment they observe as incremental, late-layer refinement of the
+prediction distribution rather than as copy-forward.
+
+These two phenomena are observationally indistinguishable at the macro scale. Both produce
+aligned late-layer writes, both produce features that linearly decode across many layers,
+and both are consistent with the cross-layer activation patterns that CLTs are trained to
+capture. Adjudicating these two possibilities requires a causal intervention that perturbs
+an upstream MLP and measures the downstream MLP's response while controlling for shared
+upstream inputs. \textbf{Developing the relevant, per-feature methodology and validating
+it on a small-$N$ pilot, is the goal of this paper.}
+
+\subsection{Why This Matters for Interpretability and AI Safety}
+
+Circuit-tracing is a prominent, and promising mechanistic interpretability technique. It
+formulates claims about model behavior as sub-graphs of components whose activations causally
+implement that behavior (Elhage et al.\ 2021). The Phenomenon~1 vs Phenomenon~2 distinction
+is load-bearing for circuit-tracing, because it claims to specify which model components
+carry information between one another. When circuit-finding pipelines built on cross-layer
+transcoders report multi-layer feature paths, the implication is \textit{Phenomenon~1}:
+information has flowed through the relevant MLP layers. If \textit{Phenomenon~2} were in
+fact what drives a given feature's reamplification, that reading would be wrong: the
+feature's late-layer presence would reflect redundant recomputation from shared inputs, not
+delivery from an upstream MLP.
+
+The distinction has stakes for interpretability work and for downstream safety claims that
+build on it.
+
+\begin{itemize}
+  \item \textbf{Attribution graphs over-attribute when Phenomenon~2 is the truth:}
+    A node-and-edge diagram inferred from CLT activations reflects causality only insofar as
+    the underlying edges actually carry information between MLPs. If a specific edge in such
+    a graph corresponds, on the base model, to no MLP-to-MLP transfer, the graph specifies a
+    ``circuit'' that does not exist as a causal chain.
+  \item \textbf{Targeted interventions silently fail under redundancy:}
+    Safety techniques that ablate or steer ``the layer that wrote a feature'' presuppose a
+    single non-redundant writer. When a feature is redundantly recomputed across many MLPs,
+    ablating any one of them leaves the others available to deliver the same write, the
+    backup-behavior phenomenon documented for activation patching (Heimersheim \& Nanda
+    2024), so the intervention may have little or no effect on the model's downstream
+    behavior.
+\end{itemize}
+
+This paper takes a small concrete step toward disambiguating Phenomenon~1 and~2. We run
+causal interventions on three CLT-identified features in Qwen3-0.6B-Base and report, per
+feature, whether each feature's cross-layer re-amplification reflects MLP-to-MLP
+copy-forward, or some other mechanism.
+
+\subsection{Brief Literature Review}
+
+We anchor the paper to six prior works. Each is named once here, used in $\S$~4 (methods)
+where its technique or framing enters the pipeline, and cited again in $\S$~5--$\S$~6 where
+it bears on interpretation.
+
+\begin{itemize}
+  \item \textbf{Ameisen et al.\ (2025), \textit{Circuit Tracing: Revealing Computational
+    Graphs in Language Models} (Anthropic).}
+    Introduces cross-layer transcoders (CLTs) and the attribution-graph methodology we
+    treat as the implicit advocate for Phenomenon~1. Our Phase~0b candidate selection uses
+    an off-the-shelf BluelightAI CLT trained in this style; our Phase~1 / Phase~2
+    interventions test, per feature, whether the cross-layer structure that the CLT
+    represents is causally implemented by the base model's MLPs.
+
+  \item \textbf{Elhage, Nanda, Olsson, Henighan et al.\ (2021), \textit{A Mathematical
+    Framework for Transformer Circuits}.}
+    Introduces the residual-stream additive decomposition
+    $h_{\ell+1} = h_\ell + a_\ell + m_\ell$ and the ``circuits'' abstraction. The
+    framework's ``linearity of the residual stream'' property is the structural fact that
+    creates the macro-scale ambiguity our paper addresses: any later sublayer can read any
+    earlier sublayer's write directly, so the layer index of a feature's apparent presence
+    does not, by itself, encode a causal path.
+
+  \item \textbf{Csord\'{a}s, Manning \& Potts (2025), \textit{Do Language Models Use
+    Their Depth Efficiently?}.}
+    Provides the macro-scale evidence of aligned late-layer sublayer writes that motivates
+    Phase~0a, and supplies the late-layer refinement framing of Phenomenon~2. Their six
+    per-layer metrics (SCR, MCR, ACR, SRC, MRC, ARC; defined in $\S$~4) are reproduced in
+    Phase~0a as a context check on our model and our curated input set.
+
+  \item \textbf{Heimersheim \& Nanda (2024), \textit{How to Use and Interpret Activation
+    Patching}.}
+    Our primary methodology citation. They distinguish denoising (clean $\to$ corrupted;
+    tests sufficiency) from noising (corrupted $\to$ clean; tests necessity). They describe
+    path patching as the tool that disambiguates mediation (one component's effect on the
+    output is delivered through another) from parallel contribution (multiple components
+    affect the output independently), the structural distinction between Phenomenon~1 and
+    Phenomenon~2 that motivates our Phase~1 $\to$ Phase~2 pipeline. They argue logit
+    difference is the natural transformer-native patching metric, and document the
+    backup-behavior phenomenon by which redundant carriers distribute causal influence,
+    limiting what single-component patching can resolve. Detailed application of each
+    design choice to our setup appears in $\S$~4.
+
+  \item \textbf{Bricken et al.\ (2023), \textit{Towards Monosemanticity: Decomposing
+    Language Models with Dictionary Learning}.}
+    Establishes sparse-feature dictionary learning as a per-token, per-layer feature
+    decomposition. Cross-layer transcoders, the artifact we use to select candidate
+    features, are the multi-layer extension of this framework.
+\end{itemize}
+
+\subsection{Core Concepts}
+
+Brief definitions of the objects and techniques used throughout the paper are presented
+below. How each is applied in our pipeline is deferred to $\S$~4.
+
+\begin{itemize}
+  \item \textbf{Cross-layer transcoder (CLT):} A learned sparse decomposition of a
+    transformer's MLP outputs (Ameisen et al.\ 2025). For each source layer $s$, a CLT
+    provides an encoder $h_s \mapsto a^{(s)}(t) \in \mathbb{R}_{\ge 0}^{F}$ producing $F$
+    non-negative feature activations per token, and, for each target layer $\ell \ge s$, a
+    decoder matrix $W_{\text{dec}}^{(s\to\ell)}$ writing those activations into layer
+    $\ell$'s residual stream. The ``cross-layer'' qualifier distinguishes a CLT from a
+    per-layer SAE: a single CLT feature can write into multiple downstream layers via
+    distinct decoder vectors, one per target layer.
+
+  \item \textbf{Feature:} A single atom of a CLT, indexed by \texttt{(s,~idx)}. We write
+    $a_f(t)$ for its scalar encoder activation at $t$ (the \texttt{idx}-th component of
+    $a^{(s)}(t)$) and $d_f^{(\ell)}$ for its decoder column into layer $\ell$ (the
+    \texttt{idx}-th column of $W_{\text{dec}}^{(s\to\ell)}$). The feature's contribution
+    to layer $\ell$'s MLP output at $t$ is $a_f(t)\, d_f^{(\ell)}$.
+
+  \item \textbf{Writer layer:} For a candidate feature, the MLP layer $\ell$ at which
+    Phase~1's per-layer mean recovery fraction $\bar{r}_\ell$ peaks ($\S$~4.3): the layer
+    whose direct-effect activation patch most narrows the clean-vs-corrupted
+    logit-difference gap at the target token. Whether that peak is single-layer-sharp,
+    broad, or late-only is a Phase~1 outcome (W-peak / W-plateau / W-late; $\S$~4.3).
+
+  \item \textbf{Activation patching:} Procedure in which one sublayer's output is replaced,
+    on one forward pass, with the value it took on a different forward pass. The resulting
+    change in logits is observed or recorded at a chosen target position (Heimersheim \&
+    Nanda 2024).
+
+  \item \textbf{Path patching:} A two-stage variant of activation patching that isolates
+    the causal effect of a single $i \to j$ edge between sublayers (Heimersheim \& Nanda
+    2024). In Stage~1, on a corrupted forward pass, the sender sublayer $i$ is patched to
+    its clean value while every intermediate sublayer along the candidate path is frozen at
+    its corrupted value, and the resulting activation at the receiver sublayer $j$ is
+    captured. In Stage~2, on a fresh corrupted forward pass, $j$ is fixed to that captured
+    value and the logits are read out at the target position. The Stage-1 freeze restricts
+    any clean signal reaching $j$ to have travelled through $i$ alone, so the logit change
+    measures the $i \to j$ edge-contribution in isolation rather than $i$'s joint
+    contribution with other possible paths.
+
+  \item \textbf{Recovery fraction $r$:} A normalised causal-effect scalar (Zhang \& Nanda
+    2024). Per pair and per intervention,
+    \[
+      r \;=\; \frac{D_{\text{patched}} - D_{\text{corrupted}}}
+                   {D_{\text{clean}} - D_{\text{corrupted}}},
+    \]
+    where $D = \mathrm{logit}(\text{clean tok}) - \mathrm{logit}(\text{corrupted tok})$
+    at the target token. $r \approx 1$ means the intervention fully recovers the clean
+    answer; $r \approx 0$ means no causal contribution; $r < 0$ indicates an anti-writer.
+
+  \item \textbf{Circuit:} A connected sub-graph of model components and the edges between
+    them, identified by a set of causal interventions as the components implementing a
+    behavior (Elhage et al.\ 2021).
+\end{itemize}
+
+% ---- 3. Research Question and Hypothesis ------------------------------------
+\section{Research Question and Hypothesis}
+
+\subsection{Primary Question}
+
+This paper investigates cross-layer re-amplification ($\S$~2.1) at the per-feature
+MLP-output level on Qwen3-0.6B-Base. The primary question is whether causal evidence at
+the per-MLP level supports \textit{copy-forward re-amplification} (\textbf{Phenomenon~1}),
+or whether the cross-layer structure is better explained by \textit{independent or redundant
+recomputation} (\textbf{Phenomenon~2}).
+
+\subsection{Operational Sub-Questions}
+
+The primary question factors into four sub-questions, each operationalised in $\S$~4:
+
+\begin{itemize}
+  \item \textbf{Q0a macro signature:} Does Qwen3-0.6B-Base on our curated inputs reproduce
+    the macro-scale signature of cosine-aligned late-layer writes reported by
+    Csord\'{a}s, Manning \& Potts (2025)?
+  \item \textbf{Q0b candidate selection:} Which CLT features show cross-layer activity
+    profiles compatible with re-amplification, and are therefore worth running causal
+    interventions on?
+  \item \textbf{Q1 writer layers:} For each candidate feature, which MLP layers' outputs
+    are causally sufficient to recover the clean answer at the target token under activation
+    patching?
+  \item \textbf{Q2 source dependencies:} For each candidate writer layer $j$, which
+    upstream MLP layers $i$ does it causally depend on, when only the $i \to j$ MLP edge is
+    allowed to carry clean information across the path?
+\end{itemize}
+
+Q0a and Q0b set up the experimental object: the model + inputs context (Q0a) and the
+per-feature candidates on which we run interventions (Q0b). Q1 and Q2 are the
+causal-evidence questions that distinguish Phenomenon~1 vs.\ Phenomenon~2 per feature.
+
+\subsection{Hypotheses}
+
+\begin{itemize}
+  \item \textbf{H1 (CLT-vs-causal layer match):} The CLT identifies, per feature $f$, a
+    layer $\ell^\ast$ at which it most strongly writes the feature into the residual stream
+    as the layer with the largest decoder magnitude $\|d_f^{(\ell)}\|$, made precise in
+    $\S$~4. If the CLT's cross-layer structure reflects real per-MLP causal writes,
+    layer-level intervention (Q1) should be most effective at the same layer $\ell^\ast$.
+    Falsified by a layer mismatch on candidates whose CLT prediction is sharp.
+
+  \item \textbf{H2 (writer-layer prediction):} If copy-forward re-amplification dominates,
+    layer-level intervention (Q1) should produce a tight single-layer peak in the recovery
+    fraction $r$. A broad plateau across many layers, or a late-only spike (W-late;
+    $\S$~4.3), is evidence against single-writer copy-forward and is consistent with
+    redundant recomputation.
+
+  \item \textbf{H3 (source-layer prediction):} If a writer layer $j$ is delivered by a
+    single upstream MLP $i$, then edge-level intervention (Q2) should produce one or two
+    strong $i \to j$ recovery cells. In contrast, a broad source plateau across many
+    upstream MLPs, or no significant edges anywhere, is evidence against MLP-to-MLP
+    copy-forward for that feature.
+\end{itemize}
+
+\subsection{Predictions}
+
+The two framings in $\S$~2.2 imply distinct predictions at the per-feature level.
+
+Csord\'{a}s, Manning \& Potts (2025) argue that late layers refine the predicted
+distribution rather than compose new sub-results. Extrapolating this to the per-MLP level,
+we expect plateaus at the writer-layer level (Q1) and few or no significant MLP-to-MLP
+edges at the source-dependency level (Q2). On this view, the late-layer cosine alignment is
+a byproduct of many small independent contributions rather than a discrete information path
+between MLPs. Ameisen et al.\ (2025)'s CLT-trained attribution graphs implicitly predict
+the opposite: at least some features should be carried by strong $i \to j$ MLP-to-MLP
+edges, since the interpretive value of a CLT-derived attribution graph depends on those
+paths corresponding to real causal transfer in the base model ($\S$~2.3).
+
+We expected at least one of the three candidate features to register in the copy-forward
+regime, a single dominant writer layer (Q1) backed by a single dominant source-to-writer
+edge (Q2). Uniformly weak or absent edges across all three candidates would be evidence
+against the copy-forward framing for these features specifically.
+
+% ---- 4. Methods -------------------------------------------------------------
+\section{Methods}
+
+\subsection{Components}
+
+\textbf{Model:} All experiments are run on Qwen3-0.6B-Base (Yang et al.\ 2025), a 28-layer
+pre-LayerNorm decoder-only transformer with $d_{\text{model}} = 1024$, RMSNorm, and
+bfloat16 weights. The base model is loaded into TransformerLens via BluelightAI's
+\texttt{qwen3-base-support} patch (BlueLightAI 2025), which adds the necessary adapter for
+the Qwen3 architecture.
+
+\textbf{Cross Layer Transcoder:} Candidate features and pair quality verification are
+provided by \path{bluelightai/clt-qwen3-0.6b-base-20k} (BlueLightAI 2025), an
+off-the-shelf cross-layer transcoder trained on the same base model in the style of Ameisen
+et al.\ (2025). The CLT's role in the pipeline is twofold: it selects candidate features in
+Phase~0b (via the proxy $\rho_\ell$; $\S$~4.3) and verifies $(\text{clean},\text{corrupted})$
+pair quality at the encoder activation level (\textit{Pair filtering}, below).
+
+\textbf{Inputs and pair pools:} Two distinct, small-$N$ (pilot) input pools feed the
+pipeline.
+
+\begin{itemize}
+  \item \textbf{Phase 0a curated set:} Approximately 53 hand-curated prompts used to
+    reproduce the Csord\'{a}s macro-scale signature on our model. After correctness
+    filtering, the set contains 25 two-digit arithmetic prompts (\texttt{arith\_2d}), 18
+    non-arithmetic prompts (\texttt{nonarith}), 8 single-digit arithmetic prompts
+    (\texttt{arith\_1d}), and 2 mixed-digit arithmetic prompts (\texttt{arith\_mixed}).
+
+  \item \textbf{Phase 1 / 2 prompt pairs:} Per-candidate clean / corrupted pair pools
+    generated from contrast-category templates. Each candidate is paired with one or more
+    contrast categories that should activate the candidate feature on the clean side and
+    deactivate it on the corrupted side. The three locked candidates and their post-filter
+    pair counts are: \textbf{C1} (literal-\texttt{is}) paired with
+    \texttt{no\_is\_present} ($n_{\text{pairs}} = 7$); \textbf{C2}
+    (\texttt{=}-after-number) paired with \texttt{variable\_equals} ($n = 4$, after the
+    correctness filter eliminated 26 of 30 pairs); \textbf{C3}
+    (\texttt{=}-after-variable) paired with \texttt{number\_equals} ($n = 4$, but quality
+    score $0$, so not used as a result).
+\end{itemize}
+
+\textbf{Pair filtering:} Each candidate's prompt-pair pool is refined by two procedures
+applied in series. The \textbf{pair-correctness filter} drops pairs that fail token-level
+sanity checks. The tri-criterion pair quality verification (Appendix~B.2) then aggregates
+three per-pair pass rates (clean-side CLT-encoder activity, corrupted-side CLT-encoder
+inactivity, and a clean-vs-corrupted activation ratio) into a composite quality score.
+
+\subsection{Interpretability Techniques}
+
+\textbf{Pipeline overview:} Four interpretability techniques are applied across the four
+phases of the investigation, in pipeline order. The metrics each technique produces are
+defined in $\S$~4.3.
+
+\begin{enumerate}
+  \item \textbf{Macro metrics} (Phase~0a) six per-layer scalars characterising
+    sublayer-vs-residual-stream geometry, following Csord\'{a}s, Manning \& Potts (2025).
+  \item \textbf{CLT feature sweep proxy $\rho_\ell$} (Phase~0b) an efficient, per-feature,
+    per-prompt screening profile across depth.
+  \item \textbf{Direct-effect activation patching} (Phase~1) single-layer interventions on
+    MLP outputs to identify writer layers per candidate.
+  \item \textbf{Two-stage MLP-only path patching} (Phase~2) pairwise interventions on
+    $i \to j$ MLP edges to identify source dependencies for each writer.
+\end{enumerate}
+
+\textbf{Activation-patching design choices:} The Phase~1 intervention follows the design
+choices articulated by Heimersheim \& Nanda (2024).
+
+\begin{itemize}
+  \item \textbf{Direction: denoising:} We patch a single clean MLP output into an
+    otherwise-corrupted forward pass. This direction tests sufficiency: whether the patched
+    layer's clean output is enough to push the corrupted forward pass toward the clean
+    answer.
+  \item \textbf{Freeze and patching scope:} When patching $\mathrm{MLP}_\ell(t^\ast)$, we
+    additionally freeze every downstream MLP $\mathrm{MLP}_{\ell'}$ for $\ell' > \ell$ to
+    its corrupted-pass value at the same target token $t^\ast$. Both the patch and the
+    freezes are applied at the target (last-position) token only. This isolates the direct
+    effect of $\mathrm{MLP}_\ell$ on the logits, preventing downstream MLPs from
+    re-routing the clean signal through their own writes.
+  \item \textbf{Attention reflow:} Downstream attention is left unfrozen by default,
+    allowing attention to reflow in response to the patched residual stream.
+\end{itemize}
+
+\textbf{Path-patching design (Phase~2, two-stage):} To distinguish mediation (one MLP's
+effect on the output is delivered through another) from parallel contribution (two MLPs
+affect the output independently), the structural distinction between Phenomenon~1 and
+Phenomenon~2, Phase~2 follows a two-stage path-patching protocol (Heimersheim \& Nanda
+2024).
+
+\begin{itemize}
+  \item \textbf{Stage 1 (sender):} On a corrupted forward pass, patch the candidate sender
+    layer $\mathrm{MLP}_i(t^\ast) := \mathrm{MLP}_i^{\text{clean}}(t^\ast)$ and freeze
+    every intermediate MLP, $\mathrm{MLP}_\ell$ for $\ell \in (i, j)$ to its corrupted-pass
+    value. Capture the resulting activation at $\mathrm{MLP}_j(t^\ast)$.
+  \item \textbf{Stage 2 (receiver):} On a fresh corrupted forward pass, install a single
+    hook that fixes $\mathrm{MLP}_j(t^\ast)$ to the Stage-1-captured value, then record
+    the logits.
+\end{itemize}
+
+The intermediate-MLP freeze in Stage~1 is what restricts the ``path'' to a single
+MLP-to-MLP edge: any clean signal arriving at $j$ must have travelled through $i$ alone,
+since every other MLP between them has been pinned to its corrupted-pass value. Phase~2 is
+forward-only ($i < j$) and MLP-only. Attention is treated as a routing mechanism, and is
+allowed to reflow.
+
+\subsection{Measurements and Outcomes}
+
+\textbf{Macro metrics (Phase~0a):} At the target token of every Phase~0a prompt, we compute
+the six per-layer scalars defined by Csord\'{a}s, Manning \& Potts (2025) on the
+residual-stream additive decomposition $h_{\ell+1} = h_\ell + a_\ell + m_\ell$. Three
+measure sublayer-write magnitudes relative to the residual stream:
+%
+\[
+  \mathrm{SCR}[\ell] = \frac{\|a_\ell + m_\ell\|}{\|h_\ell\|}, \qquad
+  \mathrm{MCR}[\ell] = \frac{\|m_\ell\|}{\|\hat{h}_\ell\|}, \qquad
+  \mathrm{ACR}[\ell] = \frac{\|a_\ell\|}{\|h_\ell\|},
+\]
+%
+and three measure cosine alignments between sublayer writes and the residual stream:
+%
+\[
+  \mathrm{SRC}[\ell] = \cos(a_\ell + m_\ell,\, h_\ell), \quad
+  \mathrm{MRC}[\ell] = \cos(m_\ell,\, \hat{h}_\ell), \quad
+  \mathrm{ARC}[\ell] = \cos(a_\ell,\, h_\ell).
+\]
+%
+Here $\hat{h}_\ell$ denotes the residual stream after attention has been added (the input to
+the MLP sublayer), so MCR and MRC compare the MLP's write to its own input rather than to
+the input of the layer block. All six metrics are aggregated per layer across the set as the
+sample mean $\pm$ standard deviation.
+
+\textbf{CLT feature sweep proxy $\rho_\ell$ (Phase~0b):} For each CLT feature $f$ and each
+Phase~0a prompt, we compute a per-layer norm-ratio profile $\rho_\ell$ defined as the
+magnitude of feature $f$'s contribution to layer $\ell$'s residual write, normalised by the
+local $\mathrm{MLP}_\ell$ norm. Profiles are aggregated across prompts and ranked by a
+rising-window score, $rw$ (Appendix~A.1), that rewards profiles whose magnitude grows
+across a contiguous depth window. The top 30 hits are inspected manually via
+maximally-activating examples and BluelightAI's feature explorer; three candidate features
+(C1, C2, C3) are locked in for Phase~1. We emphasise that $\rho_\ell$ is a magnitude ratio
+used to surface candidates, not the signed projection $\langle h_\ell(t^\ast),\, d_f
+\rangle$ that re-amplification was defined in terms of in $\S$~2.1.
+
+\textbf{Headline Metrics:} Two scalars carry the primary causal claims of the entire
+investigation.
+
+\begin{itemize}
+  \item \textbf{Logit difference $D$:} Per forward pass, evaluated at the target token:
+    \[
+      D \;=\; \mathrm{logit}(\text{clean tok}) \;-\; \mathrm{logit}(\text{corrupted tok}).
+    \]
+    $D$ is positive on a clean run and negative (or near zero) on a corrupted run. It is
+    the natural transformer-native metric for activation patching, advocated by Heimersheim
+    \& Nanda (2024) and Zhang \& Nanda (2024).
+
+  \item \textbf{Recovery fraction $r$ (Phase~1):} For each surviving pair
+    $p \in \{1, \dots, N\}$ in a candidate's pair pool, and each layer $\ell$:
+    \[
+      r_\ell^{(p)} \;=\;
+        \frac{D_{\text{patched},\ell}^{(p)} - D_{\text{corrupted}}^{(p)}}
+             {D_{\text{clean}}^{(p)} - D_{\text{corrupted}}^{(p)}},
+      \qquad
+      \bar{r}_\ell \;=\; \frac{1}{N}\sum_{p=1}^N r_\ell^{(p)}.
+    \]
+    The per-pair $r_\ell^{(p)}$ measures the fraction of the clean-vs-corrupted
+    logit-difference recovered by patching layer $\ell$ alone, and $\bar{r}_\ell$ is its
+    cross-pair mean and constitutes the primary curve for each candidate (Figure~3).
+
+  \item \textbf{Path-patching recovery fraction (Phase~2):} (Zhang \& Nanda 2024) Similar
+    to recovery fraction Phase~1, but indexed by edge $(i, j)$ instead of by layer $\ell$:
+    \[
+      \bar{r}_{i,j} \;=\;
+        \frac{1}{N}\sum_{p=1}^N
+        \frac{D_{\text{patched},(i,j)}^{(p)} - D_{\text{corrupted}}^{(p)}}
+             {D_{\text{clean}}^{(p)} - D_{\text{corrupted}}^{(p)}}.
+    \]
+    $\bar{r}_{i,j}$ is the cell value of the source $\times$ writer heatmap rendered for
+    each candidate (Figure~4).
+\end{itemize}
+
+\textbf{Outcome labels:} Each candidate is assigned one Phase~1 verdict (a writer-style
+outcome) and one Phase~2 verdict (a source-style outcome) from the labels below. The
+Phase~1 / Phase~2 verdict pair is the per-candidate result reported in $\S$~5--$\S$~6.
+
+\medskip
+\noindent\textit{Phase 1 (writer-layer) Possible Outcomes:}
+
+\begin{itemize}
+  \item \textbf{W-peak:} A single dominant writer layer with $\bar{r}_\ell \ge 0.5$ at the
+    peak. Consistent with copy-forward delivery to a discrete late-layer writer.
+  \item \textbf{W-plateau:} A broad plateau of writer layers, with no single layer clearing
+    $\bar{r}_\ell = 0.5$.
+  \item \textbf{W-late:} A late-only spike at $\ell \ge 26$, with negligible recovery in
+    the earlier layers.
+\end{itemize}
+
+\noindent\textit{Phase 2 (source-dependency) Possible Outcomes:}
+
+\begin{itemize}
+  \item \textbf{S-edge:} At least one clean source-writer edge with
+    $\bar{r}_{i,j} \gtrsim 0.4$. Consistent with single-edge MLP-to-MLP copy-forward.
+  \item \textbf{S-plateau:} A broad source plateau across many upstream MLPs.
+  \item \textbf{S-cold:} No significant source layers anywhere in the heatmap; all
+    $|\bar{r}_{i,j}| < 0.2$.
+\end{itemize}
+
+\textbf{A W-peak $\times$ S-edge combination would be the cleanest signature of
+Phenomenon~1 (copy-forward). W-plateau $\times$ S-cold would be the signature most
+consistent with Phenomenon~2 (independent / redundant recomputation).} Other combinations
+admit mixed interpretations and are discussed in $\S$~6.
+
+\subsection{Experimental Setup}
+
+\textbf{Experiment Phases:} The investigation consists of four phases that map onto the
+sub-questions Q0a--Q2 of $\S$~3.
+
+\begin{itemize}
+  \item \textbf{Phase 0a macro signature:} Run the base model on every prompt in the
+    curated set. Compute the six macro metrics at the target token of each prompt and
+    aggregate (mean $\pm$ std) across prompts. Per-prompt strip plots are inspected before
+    aggregation to validate expected signatures. The CLT and patching are not used in this
+    phase. The output is a per-layer macro-scan that frames the discussion as the macro
+    signature both Phenomena would produce.
+
+  \item \textbf{Phase 0b candidate selection:} Encode every prompt through the CLT encoder,
+    build per-feature, per-prompt $\rho_\ell$ profiles, aggregate, and rank features by
+    $rw$. Manually verify the top 30 hits via maximally-activating examples and
+    BluelightAI's feature explorer; lock the candidate triple C1, C2, C3. The CLT does no
+    patching here. It is read out of the model as a feature dictionary. The outputs are the
+    locked $(s, \mathrm{idx})$ feature identifiers and each candidate's rising-window depth
+    range.
+
+  \item \textbf{Phase 1 direct-effect activation patching:} For each candidate
+    $F \in \{\text{C1}, \text{C2}, \text{C3}\}$ in turn:
+    \begin{enumerate}
+      \item \textit{Pair construction.} Generate clean / corrupted prompt pairs from $F$'s
+        contrast-category templates (\texttt{no\_is\_present} / \texttt{variable\_equals} /
+        \texttt{number\_equals} for C1 / C2 / C3 respectively). Drop pairs failing the
+        pair-correctness filter, then assign $F$'s primary category as the surviving
+        contrast category with the highest tri-criterion quality score, gated at $> 0.6$.
+      \item \textit{Patching scan.} For every surviving pair $p$ and every layer
+        $\ell \in \{0, \dots, 27\}$, run direct-effect activation patching with the
+        $\S$~4.2 freeze policy and record
+        $D_{\text{clean}}^{(p)}, D_{\text{corrupted}}^{(p)},
+        D_{\text{patched},\ell}^{(p)}$. Aggregate to $\bar{r}_\ell$.
+      \item \textit{Sanity check.} Run a \textit{patch-all-recovery diagnostic} that
+        simultaneously patches every layer's clean MLP output and verifies that the
+        recovered logit difference is approximately $D_{\text{clean}}$. This confirms the
+        patching infrastructure faithfully reconstructs the clean run from cached
+        activations; deviations would indicate either a bug or insufficient frozen scope.
+      \item \textit{Verdict.} Assign $F$'s Phase~1 outcome label and record its peak writer
+        layer $\ell^\ast$ and top-3 writer layers for use in Phase~2.
+    \end{enumerate}
+
+  \item \textbf{Phase 2 two-stage MLP-only path patching:} For each candidate $F$,
+    restrict the writer axis to $F$'s top-3 writer layers from Phase~1. For every $(i, j)$
+    cell with $i < j$, run the two-stage path patch ($\S$~4.2), aggregate to
+    $\bar{r}_{i,j}$, and render a per-candidate source $\times$ writer heatmap. Assign
+    $F$'s Phase~2 outcome label.
+\end{itemize}
+
+\textbf{Hypothesis evaluation:} Each of the three hypotheses in $\S$~3.3 is evaluated
+against a specific phase's outputs.
+
+\begin{itemize}
+  \item \textbf{H2 (writer-layer prediction)} is read directly from the Phase~1 outcome
+    label ($\S$~4.3): \textbf{W-peak} supports H2; \textbf{W-plateau} or \textbf{W-late}
+    falsifies it.
+  \item \textbf{H3 (source-layer prediction)} is read directly from the Phase~2 outcome
+    label: \textbf{S-edge} supports H3; \textbf{S-plateau} or \textbf{S-cold} falsifies
+    it.
+  \item \textbf{H1 (CLT-vs-causal layer match)} is the only cross-phase prediction and so
+    requires its own dedicated comparison. It is operationalised at the candidate level by
+    comparing one column of Phase~0b's per-feature decoder-norm profile against one column
+    of Phase~1's $\bar{r}_\ell$ curve at the same candidate. Specifically, for C2, whose
+    Phase~0b profile shows a decoder-norm spike at the centre of its rising window
+    (Figure~2b), we record the decoder-norm peak layer and the recovery-fraction peak layer
+    and compare them. The result is reported as the primary H1 outcome in $\S$~5.
+\end{itemize}
+
+% ---- 5. Results -------------------------------------------------------------
+\section{Results}
+
+\subsection{Phase 0a Macro Scan Consistent with Csord\'{a}s-Style Signature}
+
+We run Qwen3-0.6B-Base on the curated set ($n = 53$ prompts: 25 \texttt{arith\_2d}, 18
+\texttt{nonarith}, 8 \texttt{arith\_1d}, 2 \texttt{arith\_mixed}) and compute the six macro
+metrics SCR, MCR, ACR, SRC, MRC, ARC ($\S$~4.3) at the target token of each prompt. The
+CLT and the patching pipeline are not used in this phase. The macro scan serves only as a
+context check on our model and our input distribution: it frames $\S$~5.2--$\S$~6 by
+establishing that the Csord\'{a}s-style macro signature both Phenomena would produce is in
+fact present.
+
+\textbf{Aggregate signature (Figure~1a):} Two primary results warrant examination. First,
+the MCR mean drops from $\approx 0.7$ at layer~1 to a trough of $\approx 0.3$ around
+layers~11--14, then partially recovers in the upper half of the network, demonstrating the
+canonical mid-network dip in MLP-write magnitude relative to the residual stream. Second,
+the MRC mean rises from $\approx 0$ around layer~15 to a peak of $\approx 0.5$ at
+layer~25, then crashes to $\approx -0.2$ at layer~27, demonstrating the canonical
+late-layer ramp in MLP-write cosine alignment. Both reads are qualitatively consistent with
+the macro signature reported by Csord\'{a}s, Manning \& Potts (2025) across larger models.
+The exact late-layer profile differs: our late-layer MRC trends more consistently positive
+than the noisier zero-crossing they observe. We map this to outcome \textbf{0a-B} (partial
+reproduction): the expected general shapes are present in Qwen3-0.6B-Base on our inputs,
+but the late-layer cosine profile is more strongly aligned than in their setting.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_0a/fig1_macro_scan.png}
+  \caption*{\textbf{Figure 1a Phase 0a Macro scan, per-layer means (Qwen3-0.6B-Base,
+    $n = 53$ prompts):} \textit{Left panel:} per-layer mean of contribution ratios
+    (SCR / MCR / ACR) with $\pm 1$ std bands across prompts. \textit{Right panel:}
+    per-layer mean of cosine similarities (SRC / MRC / ARC) with $\pm 1$ std bands. The
+    contribution-ratio panel is clipped to $y \in [0, 1]$ to make the mid-network MCR dip
+    readable; layer-0 SCR ($\approx 11$) and ACR ($\approx 8$) render off-scale because the
+    residual at the start of layer~0 is just the unprocessed embedding.}
+  \label{fig:1a}
+\end{figure}
+
+\textbf{Per-prompt audit (Figure~1b):} Figure~1b shows the per-prompt strip plots for the
+two primary metrics. Both primary reads survive the audit: the mid-network MCR trough is
+robust to which prompts we average over, and the late-layer MRC peak at layer~25 is
+supported by every category. Within-layer per-prompt spread is wide, especially for
+\texttt{arith\_2d} at the MCR trough, but the mid-layer dip is nonetheless demonstrated. We
+do not draw category-level inferences at this $n$. Strip plots for the four remaining
+metrics (SCR / ACR / SRC / ARC) are not load-bearing for our MLP-write investigation and
+are omitted.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_0a/strip_MCR.png}
+  \includegraphics[width=\linewidth]{figures/phase_0a/strip_MRC.png}
+  \caption*{\textbf{Figure 1b Per-prompt audit of the macro-scan primary reads:}
+    \textit{Top:} MCR per prompt. \textit{Bottom:} MRC per prompt. Each dot is one of
+    $n = 53$ prompts at one layer; colored solid lines are per-category means, dashed line
+    is the overall mean. Both panels are presented as a per-prompt break-out of Figure~1a.
+    The MCR mid-network dip (layers $\sim 11$--$14$) and the late-layer MRC ramp to a peak
+    near layer~25 are qualitatively consistent with the macro signature reported by
+    Csord\'{a}s, Manning \& Potts (2025).}
+  \label{fig:1b}
+\end{figure}
+
+\subsection{Phase 0b Candidate Selection}
+
+We compute the proxy $\rho_\ell$ ($\S$~4.3) for every CLT feature ($\sim 28 \times
+20{,}480$ source-layer $\times$ index pairs), aggregate per-prompt trajectories, and rank
+features by the rising-window score $rw$ (Appendix~A). The top~30 by $rw$ comprise the hit
+list. For each hit we render a per-candidate detail figure of the form shown in
+Figures~2a--c below (per-prompt $\rho_\ell$ on top; per-layer decoder magnitude on the
+bottom) and inspect it alongside maximally-activating examples in BluelightAI's feature
+explorer. Three candidates are locked in for Phase~1:
+
+\begin{itemize}
+  \item \textbf{C1 literal-\texttt{is}} at $(s = 0, \mathrm{idx} = 20{,}001)$.
+    $rw = 0.195$ (rank~1). Active on 9 \texttt{nonarith} prompts; baseline candidate
+    (BlueLightAI 2025a).
+  \item \textbf{C2 \texttt{=}-after-number} at $(0, 15{,}224)$. $rw = 0.041$ (rank~10).
+    Active on 35 arithmetic prompts; the decoder-norm spike at L21 inside its rising window
+    makes it the candidate H1 ($\S$~3.3) is evaluated on (BlueLightAI 2025b).
+  \item \textbf{C3 \texttt{=}-after-variable} at $(0, 16{,}108)$. $rw = 0.063$ (rank~3).
+    Active on 35 arithmetic prompts; selected as a cross-feature contrast against C2
+    (BlueLightAI 2025c).
+\end{itemize}
+
+The short names above (literal-\texttt{is}, \texttt{=}-after-number,
+\texttt{=}-after-variable) are summary impressions formed by inspecting each feature's
+top-activating examples in BluelightAI's feature explorer. \textbf{C1}'s top activations
+cluster on the literal token, ``\textit{is}'', in state-of-being contexts (e.g., ``way of
+life \textbf{is} not sustainable'', ``any job \textbf{is} that way''). \textbf{C2}'s top
+activations are an \texttt{=} token preceded by a digit (e.g., ``\texttt{13 + 26 =}'').
+\textbf{C3}'s top activations are an \texttt{=} token preceded by a variable name or
+non-digit symbol (e.g., ``\texttt{let x =}''). These are inspection-driven impressions and
+could be wrong. They serve only as convenient nicknames in cross-references throughout the
+paper, with no causal results depending on these interpretations.
+
+Figures~2a--c show each candidate's $\rho_\ell$ profile and per-layer decoder magnitudes;
+the rising window is shaded grey and the $\rho_\ell$ peak layer is dashed.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_0b/feature_00_20001.png}
+  \caption*{\textbf{Figure 2a C1 (literal-\texttt{is}, $f = 20{,}001$):}
+    \textit{Top:} per-prompt norm-ratio $\rho_\ell$ at the target token; dots are
+    individual prompts (\texttt{nonarith}, $n_{\text{active}} = 9$); black line is the mean
+    over active prompts with $\pm 1$ std band. \textit{Bottom:} per-layer decoder magnitude
+    $\|w_{\text{dec}}^{(s \to \ell, f)}\|$ grows monotonically through rising window, then
+    roughly stabilizes until last two layers. Rising window $[12, 17]$ shaded; $\rho_\ell$
+    peak at L4 marked with a dashed line.}
+  \label{fig:2a}
+\end{figure}
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_0b/feature_00_15224.png}
+  \caption*{\textbf{Figure 2b C2 (\texttt{=}-after-number, $f = 15{,}224$):} Same axes as
+    Figure~2a, for C2. Active on 35 arithmetic prompts (\texttt{arith\_2d},
+    \texttt{arith\_1d}, \texttt{arith\_mixed}); rising window $[20, 22]$. The bottom panel
+    shows a sharp decoder-norm spike at L21 inside the rising window. This is the structure
+    on which H1 ($\S$~3.3) is evaluated.}
+  \label{fig:2b}
+\end{figure}
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_0b/feature_00_16108.png}
+  \caption*{\textbf{Figure 2c C3 (\texttt{=}-after-variable, $f = 16{,}108$):} Same axes as
+    Figure~2a, for C3. Active on 35 arithmetic prompts; rising window $[15, 17]$; decoder
+    magnitudes ramp gradually through the upper layers rather than spiking at a single
+    layer. Selected as a cross-feature contrast against C2; ultimately unscoreable in
+    Phase~1 (see $\S$~5.3).}
+  \label{fig:2c}
+\end{figure}
+
+\subsection{Phase 1 Direct-Effect Activation Patching}
+
+For each candidate we generate clean / corrupted pairs from its primary-category template,
+run the pair-correctness filter and the tri-criterion CLT pair quality verification
+($\S$~4.1, Appendix~B), then sweep direct-effect activation patching across all 28 layers
+at the target token ($\S$~4.2). The primary measurement is the per-layer mean recovery
+fraction $\bar{r}_\ell$ across surviving pairs ($\S$~4.3). We additionally report the
+unnormalised direct effect $D_{\text{patched},\ell} - D_{\text{corrupted}}$ as a sidebar in
+logit-diff units. Each candidate is then assigned a Phase~1 outcome label (W-peak /
+W-plateau / W-late; $\S$~4.3) and the top-3 writer layers are recorded for use as the
+writer axis of Phase~2.
+
+The per-candidate verdicts are summarised in Table~1 and visualised in Figure~3. Note,
+\textbf{Primary Category} refers to the selected category for generating corrupted examples.
+
+\begin{table}[tbp]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{Xrp{2.6cm}rrrp{1.8cm}X}
+    \toprule
+    Candidate & $n_{\text{pairs}}$ & Primary Category & Qual. & Peak $\ell$
+      & $\bar{r}_{\text{peak}}$ & Top-3 & Outcome \\
+    \midrule
+    \textbf{C1} literal-\texttt{is}
+      & 7 & \texttt{no\_is\_present}  & 1.00 & \textbf{L23} & 0.41
+      & {[}23,21,20{]} & \textbf{W-plateau} (noisy peak) \\
+    \textbf{C2} \texttt{=}-after-number
+      & 4 & \texttt{variable\_equals} & 0.79 & \textbf{L21} & 0.43
+      & {[}21,22,25{]} & \textbf{W-plateau} (2-layer peak) \\
+    \textbf{C3} \texttt{=}-after-variable
+      & 4 & \texttt{number\_equals}   & 0.00 & --            & --
+      & --             & \textbf{n/a} (CLT verif.\ failed) \\
+    \bottomrule
+  \end{tabularx}
+  \caption*{Table 1: Phase 1 per-candidate verdicts.}
+  \label{tab:phase1}
+\end{table}
+
+C3's pair pool was filtered down to 4 pairs after the pair-correctness filter (26/30 pairs
+killed) and then scored 0.00 on the tri-criterion CLT pair quality verification, meaning
+that the candidate feature does not fire as expected on the surviving clean prompts. The C3
+panel of Figure~3 is rendered for completeness (the patching infrastructure ran cleanly),
+but the bar pattern is not interpretable as evidence for or against a writer-layer
+assignment for C3.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_1/phase_1_fig3_recovery_fractions_stacked.png}
+  \caption*{\textbf{Figure 3 Phase 1 direct-effect activation patching: per-layer recovery
+    fraction:} Three stacked panels (top: C1, middle: C2, bottom: C3). Each panel's bars
+    are the per-layer mean recovery fraction $\bar{r}_\ell$ across that candidate's
+    surviving pairs (left y-axis), colored by sign (blue = writer-like,
+    $\bar{r}_\ell > 0$; red = anti-writer, $\bar{r}_\ell < 0$; grey = near zero); error
+    bars are $\pm 1$ std across pairs. Reference lines mark $r = 0$ (solid) and $r = 1$
+    (dashed grey). Overlaid as a thin grey line is the unnormalised direct effect
+    $D_{\text{patched},\ell} - D_{\text{corrupted}}$ in logit-diff units (right y-axis).
+    Per-candidate metadata is in each panel title. See Appendix~B.3 for discussion of C1's
+    high \texttt{quality\_score} despite large error bars.}
+  \label{fig:3}
+\end{figure}
+
+\textbf{Main Results (independent of the W-peak / W-plateau labelling rule):}
+\textbf{C2} shows a tight 2-layer peak at L21-L22: $\bar{r}_\ell \approx 0.43$ and $0.42$
+respectively, with cross-pair std $\approx 0.04$ across all 4 pairs, and recovery falls
+below 0.15 at every other layer. L21-L22 is a locally-concentrated writer locus for C2.
+\textbf{C1} has a single high bar at L23 ($\bar{r}_{\text{peak}} = 0.41$), but the
+cross-pair std is $\approx 0.45$, indicating that individual pairs in the
+\texttt{no\_is\_present} pool respond heterogeneously to the L23 patch
+(\texttt{quality\_score = 1.00} with high $\bar{r}_\ell$ is not a contradiction: see
+Appendix~B). \textbf{C3} is unscoreable. Both adjudicable candidates (\textbf{C1} and
+\textbf{C2}) place their highest writer-like activity in the same depth band (L20-L25) and
+both show a sharp anti-writer (red) bar at L26-L27, consistent with late-layer compensation
+around the unembed.
+
+\textbf{Expectation (H2):} H2 predicts at least one candidate falling into \textbf{W-peak}
+(a single-layer peak with $\bar{r}_{\text{peak}} \ge 0.5$) if copy-forward dominates.
+\textbf{Observed:} both assignable candidates exhibit \textbf{W-plateau} under the
+$\S$~4.3 labelling rule. C2's outcome is a labelling artifact in two senses: the rule
+requires (i) a single layer to clear (ii) the 0.5 threshold, and C2's recovery is
+concentrated on two adjacent layers at $\sim 0.43$ each. \textbf{Under a relaxed rule that
+allowed a 1-2 layer peak or normalised the threshold by the patch-all-recovery ceiling, C2
+would plausibly register as W-peak}. We discuss this in $\S$~6. C1's outcome is robust to
+the threshold choice (no nearby layer is close to $\bar{r} = 0.5$).
+
+\textbf{H1 (forward-pointer):} C2's Phase~1 peak (L21) coincides with its Phase~0b
+decoder-norm spike layer (L21; Figure~2b), satisfying the H1 prediction at single-layer
+resolution. The full peak-comparison table is reported in $\S$~6.
+
+\subsection{Phase 2 MLP-Only Path Patching}
+
+For each surviving candidate (C1, C2; C3 skipped) we run the two-stage MLP-only
+path-patching sweep ($\S$~4.2) over every $(i, j)$ cell with $i < j$, where $j$ is
+restricted to that candidate's top-3 writer layers from Phase~1 and $i$ ranges over all
+upstream layers. The headline measurement is the cross-pair mean recovery fraction
+$\bar{r}_{i,j}$ at each cell. Figure~4 shows the source-to-writer heatmap for both
+candidates.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/phase_2/fig4_source_writer_heatmap.png}
+  \caption*{\textbf{Figure 4 Phase 2 path patching: source-to-writer, recovery fraction:}
+    Two stacked panels (top: C1, bottom: C2). Each cell shows $\bar{r}_{i,j}$ (cross-pair
+    mean recovery fraction) for source layer $i$ (x-axis) and writer layer $j$ (y-axis).
+    Diverging colormap: blue = writer-supporting, red = anti-writer, white $\approx 0$.}
+  \label{fig:4}
+\end{figure}
+
+\textbf{A note on what these cells measure:} For each $(i, j)$ cell, intermediate MLPs
+$\ell \in (i, j)$ are frozen to their corrupted values; attention everywhere is left
+unfrozen ($\S$~4.2). So $(L19{\to}L21) = 0.12$ specifically means: L19's clean MLP output,
+reaching L21 via the residual stream and any attention reflow at L20 (with MLP\_20
+explicitly blocked), recovers 12\% of the clean-corrupted logit-difference gap. It does
+\textit{not} include any contribution that would have flowed through MLP\_20 itself.
+
+\begin{table}[tbp]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{Xcrcr X}
+    \toprule
+    Candidate & Writers shown & Peak $\bar{r}_{i,j}$ & Location & Outcome \\
+    \midrule
+    \textbf{C1} literal-\texttt{is}
+      & L20, L21, L23 & \textbf{0.07} & $(L19, L21)$
+      & \textbf{S-cold} \\
+    \textbf{C2} \texttt{=}-after-number
+      & L21, L22, L25 & \textbf{0.12} & $(L19, L21)$
+      & \textbf{S-cold} (weak, warm pattern in L21 \& L22 rows) \\
+    \bottomrule
+  \end{tabularx}
+  \caption*{Table 2: Phase 2 per-candidate verdicts.}
+  \label{tab:phase2}
+\end{table}
+
+\textbf{Headline Reads:} Both candidates return dominantly cold heatmaps: the vast majority
+of cells are $|\bar{r}_{i,j}| \le 0.02$. No single source-writer edge clears any
+reasonable S-edge threshold. Two patterns are worth noting:
+
+\begin{itemize}
+  \item \textbf{C1 (L23 row):} every cell is $|\bar{r}_{i,j}| \le 0.02$, meaning the
+    literal-\texttt{is} writer at L23 (Fig.~3, top panel) receives no detectable
+    MLP-to-MLP signal from any upstream layer under the path freeze. Even granting C1's
+    noisy Phase~1 peak, Phase~2 finds no MLP source delivering it.
+  \item \textbf{C2 (L21 and L22 rows):} the only non-trivial warmth in either heatmap
+    appears in the cells whose source is one or two layers upstream of the writer:
+    $(L19{\to}L21) = 0.12$, $(L20{\to}L21) = 0.06$, $(L20{\to}L22) = 0.05$,
+    $(L19{\to}L22) = 0.03$. The pattern is present across both writers (L21 and L22), but
+    the magnitudes are small. We read this as a faint near-neighbor signal in the location
+    where copy-forward would land if it existed strongly, not as evidence for copy-forward
+    at this candidate, since the peak cell at $\bar{r} = 0.12$ is well below the S-edge
+    threshold ($\gtrsim 0.4$) and is plausibly within the small-$N$ noise floor on 4 pairs.
+\end{itemize}
+
+\textbf{Expectation (H3):} H3 predicts at least one candidate registering as \textbf{S-edge}
+(a clean source-writer edge with $\bar{r}_{i,j} \gtrsim 0.4$) if copy-forward dominates.
+\textbf{Observed:} both candidates register as \textbf{S-cold}. C2's near-neighbor
+micro-pattern is the closest thing to a directional MLP-to-MLP signal in the data, but at
+peak $0.12$ it is only suggestive, not a robust result.
+
+\subsection{Surprising / Emergent Patterns}
+
+Three cross-phase observations stand out from the $\S$~5.3 / $\S$~5.4 results.
+
+\textbf{C2's tight Phase~1 peak is not delivered by any single MLP source:} The C2
+recovery profile is clean at the per-layer level. L21 and L22 each clear
+$\bar{r}_\ell \approx 0.42$ with std $\approx 0.04$ across all 4 pairs ($\S$~5.3,
+Fig.~3). A naive copy-forward reading would predict at least one strong upstream MLP edge
+feeding L21 or L22. Phase~2 instead returns a peak cell of $\bar{r}_{i,j} = 0.12$ at
+$(L19, L21)$, well below the S-edge threshold ($\S$~4.3). The L21/L22 contribution is
+locally concentrated, but its delivery is not a single MLP-to-MLP edge.
+
+\textbf{Both interventions implicate the same depth window (L18-L25):} Phase~1 puts C1's
+and C2's writer-like recovery in L20-L25. The only non-trivial heatmap warmth on C2 is in
+cells $(L18..L20 \to L21..L22)$. The layers that matter are consistent across two different
+intervention designs, but Phase~2 reveals that recovery is not delivered via any single
+upstream MLP.
+
+\textbf{C1's L23 writer is not a recipient of MLP-to-MLP copy-forward:} Every cell in
+C1's L23 row of Figure~4 has $|\bar{r}_{i,j}| \le 0.02$, despite L23 being C1's Phase~1
+recovery peak ($\bar{r}_{\text{peak}} = 0.41$). For the literal-\texttt{is} feature,
+whatever drives L23's clean recovery in Phase~1 cannot be reconstructed from any single
+upstream MLP under the path freeze. Combined with C1's high cross-pair patching variance
+($\S$~5.3, Appendix~B), this is a clear null outcome on copy-forward for this candidate.
+
+% ---- 6. Discussion ----------------------------------------------------------
+\section{Discussion}
+
+\subsection{What the Results Imply about the Model's Internal Mechanisms}
+
+Across the two adjudicable candidates, \textbf{no single MLP-to-MLP edge dominates}. Both
+Phase~1 outcomes are W-plateau under the $\S$~4.3 labelling rule; both Phase~2 outcomes are
+S-cold. The two candidates \textbf{fail copy-forward} in different ways:
+
+\begin{itemize}
+  \item \textbf{C1 (literal-\texttt{is})} fails both tests in a way that cleanly rules out
+    single-MLP copy-forward at this feature ($\S$~5.3 and $\S$~6.4). Whatever delivers
+    L23's clean recovery in Phase~1 is not a single upstream MLP under the path freeze.
+    Alternative mechanisms include attention-mediated reflow into L23's MLP, or a sum of
+    many small MLP contributions distributed across the upstream. Both mechanisms would be
+    compatible with our results.
+
+  \item \textbf{C2 (\texttt{=}-after-number)} is the more interesting case because its
+    Phase~1 signal is not noisy. Under a 1-2-layer relaxation of the W-peak rule
+    ($\S$~5.3), C2 looks like a real concentrated writer locus. But Phase~2 cannot trace
+    that locus to any single upstream MLP: the only directional warmth in the heatmap is
+    the L18--L20 $\to$ L21--L22 near-neighbor pattern at $\bar{r} \le 0.12$, well below
+    the S-edge threshold and within the small-$N$ noise floor. So C2 has a real per-layer
+    effect at L21-L22 that the path-patching machinery simply cannot decompose into any
+    single MLP-to-MLP edge.
+\end{itemize}
+
+\textbf{H1 (CLT decoder peak vs.\ Phase~1 recovery peak; C2 only):} H1 was evaluated for
+C2 because its Phase~0b decoder-norm profile shows a sharp single-layer spike at L21
+(Figure~2b). The decoder-norm peak layer (L21) exactly matches the Phase~1
+recovery-fraction peak layer (L21). H1 is therefore satisfied at single-layer resolution:
+the layer at which the CLT writes C2 most strongly is the same layer at which patching
+MLP\_21 most efficiently recovers the clean answer. Two caveats worth naming. First, the
+comparison is one candidate, so ``satisfied'' means consistent rather than confirmed at
+population scale. Second, H1 only constrains \textit{which} layer is the writer, making no
+claim about \textit{how} that writer is delivered, which is what Phase~2 is supposed to
+settle. The combination of (H1 satisfied, H3 falsified) for C2 is possibly the most
+informative outcome in the investigation: \textbf{the CLT and the base model agree on the
+writer layer, but disagree on whether the writer's input arrives via a single upstream MLP
+edge}.
+
+\subsection{Adjudication between Phenomenon 1 and Phenomenon 2}
+
+The dominantly cold path-patching panels do \textbf{not} support Phenomenon~1 (single-MLP
+copy-forward) for these candidates. C2's near-neighbor micro-pattern is the only
+directional MLP-to-MLP signal in either heatmap and falls short of the S-edge threshold.
+C1 produces no directional signal at all.
+
+That negative result is, however, compatible with two distinct hypotheses, and Phase~2
+alone cannot distinguish them:
+
+\begin{itemize}
+  \item \textbf{Phenomenon~2 (distributed redundant recomputation):} Many upstream MLPs
+    each contribute a small aligned write to the L21--L22 (or L23) writer's input. No
+    single upstream contributor is large enough to clear the noise floor under path
+    patching, but their sum in the residual stream is what the writer ultimately reads.
+    This is the framing most consistent with Csord\'{a}s, Manning \& Potts (2025).
+
+  \item \textbf{Attention-mediated bypass:} The writer's input is delivered via attention
+    OV, i.e.\ earlier-token information routed to the writer's residual stream by attention
+    layers, rather than by any MLP-to-MLP path. Phase~2 leaves attention unfrozen
+    everywhere by design ($\S$~4.2), so attention-routed signal would propagate freely and
+    never appear as MLP-to-MLP recovery in the heatmap.
+\end{itemize}
+
+The two are not mutually exclusive, but they imply different stories about what cross-layer
+structure inside the base model looks like. Path patching with
+\texttt{freeze\_downstream\_attn=True} would disambiguate them. If C2's L18--L20 $\to$
+L21--L22 warm tail survives that freeze, the warmth is genuinely MLP-to-MLP delivery
+(consistent with Phenomenon~2 at this candidate) and if it disappears or strengthens,
+attention reflow was carrying part of it.
+
+\subsection{Connection to Broader Interpretability and AI-Safety Concerns}
+
+Attribution-graph methods (Ameisen et al.\ 2025) represent the model's behavior as paths
+through a CLT-derived feature graph. The fact that a CLT can be trained to represent
+cross-layer feature structure motivates a Phenomenon-1-style reading: the upstream feature
+is ``copied forward'' through the network. Our Phase~2 results show that, on the base model
+and at the per-MLP-output level, even features for which the CLT learns sharp cross-layer
+structure (C2's L21 decoder-norm spike) can fail the copy-forward causal test under direct
+intervention on the base model's MLPs. \textbf{What the CLT represents and what the base
+model implements might diverge for individual features.} The implications of this divergence
+for circuit-level interpretability and AI safety are discussed in $\S$~7.
+
+\subsection{Limitations and Alternative Explanations}
+
+Several caveats apply to the strength of the negative result.
+
+\begin{itemize}
+  \item \textbf{Small input pool across the entire study:} Phase~0a's macro scan rests on
+    53 curated prompts across four categories (25 \texttt{arith\_2d}, 18 \texttt{nonarith},
+    8 \texttt{arith\_1d}, 2 \texttt{arith\_mixed}). Each candidate's Phase~1 / Phase~2
+    verdict rests on at most 30 template-generated clean prompts and 4-9 pairs after
+    correctness filtering. This pilot pool was sufficient to develop and validate the
+    pipeline but is too narrow to support population-scale claims about how Qwen3-0.6B-Base
+    re-amplifies features in general. A claim like ``Phenomenon~2 dominates over
+    Phenomenon~1 in this model'' would require re-running the pipeline against a much larger
+    candidate pool drawn from a broad-coverage corpus (e.g., HuggingFace text datasets
+    filtered for the relevant templates). The paper is therefore best read as a methodology
+    demonstration: a falsifiable per-feature verdict pipeline, illustrated on three
+    candidates. The scale-up is listed as a future-work direction in $\S$~7.
+
+  \item \textbf{Small-$N$ $\times$ small logit-diff on C2:} $n_{\text{pairs}} = 4$ with
+    mean $D_{\text{clean}} - D_{\text{corrupted}} \approx 1.5$ logit units inflates
+    relative noise. C2's Phase~2 peak of $\bar{r}_{i,j} = 0.12$ corresponds to only a few
+    tenths of a logit unit of effect, which is plausibly a small-$N$ noise effect rather
+    than a robust edge.
+
+  \item \textbf{C3 is not a result:} \texttt{quality\_score = 0} on the surviving filtered
+    pool means the candidate feature does not fire as expected on the clean side of the four
+    surviving pairs; the patching numbers in Figure~3's bottom panel are not a measurement
+    of C3's writer layer.
+
+  \item \textbf{Attention is a delivery medium, not a measurement target:} Phase~2 is
+    MLP-only by construction. If the writer's input is routed by attention OV (the
+    attention-mediated bypass alternative in $\S$~6.2), the contribution is invisible to
+    this measurement.
+\end{itemize}
+
+Concrete follow-ups that would address each of these limitations are discussed in $\S$~7.
+
+% ---- 7. Conclusions and Future Work -----------------------------------------
+\section{Conclusions and Future Work}
+
+\subsection{Conclusions}
+
+This paper investigated whether cross-layer re-amplification in Qwen3-0.6B-Base, on three
+feature candidates, is delivered by single MLP-to-MLP copy-forward (Phenomenon~1) or by
+something else (Phenomenon~2's distributed recomputation, or attention-mediated bypass). As
+discussed throughout $\S$~6, the evidence fails to support single-MLP copy-forward for
+these candidates.
+
+The paper's contributions are:
+
+\begin{itemize}
+  \item A causally-grounded \textbf{methodology} for the adjudication of our two disjoint
+    framings of cross-layer re-amplification of specific features (as defined by a given
+    CLT), measured at MLP-output granularity through direct intervention on a base model.
+
+  \item A taxonomy of per-feature outcomes (W-peak / W-plateau / W-late $\times$ S-edge /
+    S-plateau / S-cold) and a headline metric (recovery fraction $r$, $\S$~4.3) usable on
+    any base-model and corresponding CLT.
+
+  \item A falsifiable prediction (H1, $\S$~3.3) tying CLT decoder-norm structure to
+    Phase~1 recovery peaks. H1 is satisfied at single-layer resolution on C2: the layer at
+    which the CLT writes C2 most strongly (L21) is the same layer at which patching
+    $\mathrm{MLP}_{21}$ most efficiently recovers the clean answer ($\S$~6.1).
+
+  \item The headline empirical finding for these three candidates: \textbf{no single
+    MLP-to-MLP edge supports copy-forward.} Cross-layer structure in the base model (where
+    the CLT learns to represent it) is delivered by something other than a single upstream
+    MLP: possibly distributed redundant recomputation, attention-mediated bypass, or some
+    combination of both.
+\end{itemize}
+
+\subsection{Future Work}
+
+Several follow-up experiments are achievable with little or no modification to the existing
+codebase and would meaningfully strengthen or extend the results. Other research extensions
+would require significant engineering effort.
+
+\medskip
+\noindent\textbf{Immediate follow-ups:}
+
+\begin{itemize}
+  \item \textbf{General Scale-up:} Replace the 53-prompt curated pool and the
+    30-prompt-per-candidate template generation ($\S$~6.4) with a broad-coverage corpus,
+    for example, HuggingFace text datasets filtered for arithmetic and non-arithmetic
+    templates, automate the candidate feature-culling process, and feed the pipeline
+    hundreds or thousands of CLT features rather than the three reported here.
+
+  \item \textbf{Targeted scale-up C2 / C3 surviving-pair pools:} Both
+    \texttt{variable\_equals} (C2) and \texttt{number\_equals} (C3) currently kill 26 of
+    30 generated pairs at the correctness filter, leaving $n_{\text{pairs}} = 4$. Expanded
+    samples at template-generation time should tighten C2's L21-L22 peak and the Phase~2
+    noise floor, and might convert C3 from ``not-a-result'' (\texttt{quality\_score = 0} on
+    the surviving four pairs; $\S$~6.4) into a usable second-arithmetic-feature comparison.
+
+  \item \textbf{\texttt{freeze\_downstream\_attn=True} rerun of Phase~2:} Path patching
+    with attention frozen in the intermediate range $\ell \in (i, j)$ as well disambiguates
+    the two compatible alternatives left open by $\S$~6.2: distributed redundant
+    recomputation versus attention-mediated bypass, especially on C2's L18--L20 $\to$
+    L21--L22 warm tail.
+
+  \item \textbf{Feature ablation (specificity):} A targeted intervention that ablates only
+    the candidate feature's contribution at the writer layer would demonstrate that the
+    writer's effect is specifically the candidate feature, rather than other
+    clean-vs-corrupted differences carried in the residual stream.
+
+  \item \textbf{Qwen3-1.7B-Base replication:} A central motivation for choosing the Qwen3
+    family is that BluelightAI has published a matched 20k CLT for Qwen3-1.7B-Base
+    (BlueLightAI 2025d), making a same-family, larger model, pipeline-run simple. Repeating
+    the experiment at 1.7B would test whether the cold-heatmap finding (Figure~4) is an
+    artifact of the 0.6B model's limited capacity, or whether it persists at a scale where
+    per-layer specialisation is typically more pronounced. The only non-trivial obstacle is
+    compute: the 1.7B model and its CLT require substantially more VRAM and wall-clock time
+    than the 0.6B pipeline, but are easily managed on a standard academic-compute cluster
+    allocation.
+\end{itemize}
+
+\medskip
+\noindent\textbf{Stretch follow-ups:}
+
+\begin{itemize}
+  \item \textbf{Multi-source path patching:} Patching two or more sender sublayers jointly
+    in Stage~1, with the Stage~2 procedure unchanged ($\S$~2.5), tests whether the writer's
+    input is delivered by a sum of upstream MLPs, no one of which is large enough to
+    significantly register as a single $(i,j)$ cell in the heatmap (Figure~4). If a sender
+    pair such as $\{\mathrm{MLP}_{19}, \mathrm{MLP}_{20}\} \to \mathrm{MLP}_{21}$ recovers
+    substantially more than the sum of the corresponding single-source cells, the cold
+    single-source result was hiding additively-delivered upstream signal that path patching
+    cannot resolve at single-source resolution.
+
+  \item \textbf{Cross-model comparison:} Running the same candidate-selection / patching
+    pipeline on a different model family (Llama, OLMo, or Qwen3-0.6B-Instruct) tests
+    whether the cold-heatmap finding is base-model-specific or generalises across
+    architectures and training regimes.
+\end{itemize}
+
+\subsection{Implications for AI Safety}
+
+Three implications follow from our findings.
+
+\begin{itemize}
+  \item \textbf{CLT-derived structure does not certify a circuit:} Macro-scale cross-layer
+    alignment ($\S$~5.1) and CLT decoder-norm structure ($\S$~5.2) are each consistent with
+    the base model implementing the represented circuit, but neither validates it. C2 makes
+    the difference concrete: a sharp L21 decoder-norm spike (Figure~2b) coexists with no
+    single upstream MLP delivering L21's clean input under direct intervention ($\S$~5.4,
+    Figure~4). Attribution-graph edges asserting ``upstream MLP $i$ feeds writer $j$''
+    should be backed by Phase-2-style intervention evidence on the base model before being
+    treated as load-bearing in safety-critical interpretation.
+
+  \item \textbf{Single-MLP interventions could silently fail:} C1 and C2 were S-cold under
+    path patching: no single upstream MLP delivers the writer's clean input. For features in
+    this regime, ablating or steering ``the MLP that wrote feature X'' leaves the other
+    contributing MLPs free to deliver the same write, likely an instance of the
+    backup-behavior phenomenon (Heimersheim \& Nanda 2024). Safety pipelines that assume a
+    single non-redundant writer might produce insufficient downstream behavior change on
+    redundantly-recomputed features.
+
+  \item \textbf{A low-cost per-feature screen:} The recovery-fraction taxonomy (W-peak /
+    W-plateau / W-late $\times$ S-edge / S-plateau / S-cold) takes minutes per feature on
+    consumer hardware, returns a per-feature verdict, and is usable on any base model and
+    matched CLT without retraining. We propose it as a screen run before any individual CLT
+    feature is treated as a circuit element in a safety-relevant interpretation.
+\end{itemize}
+
+
+% ---- References -------------------------------------------------------------
+\section*{References}
+
+\begin{itemize}
+  \item Ameisen, E., Lindsey, J., Pearce, A., Gurnee, W., et al.\ (2025).
+    \textit{Circuit Tracing: Revealing Computational Graphs in Language Models}. Anthropic.
+    \url{https://transformer-circuits.pub/2025/attribution-graphs/methods.html}.
+
+  \item BlueLightAI (2025). \textit{clt-qwen3-0.6b-base-20k} (model card and
+    TransformerLens fork).
+    \url{https://huggingface.co/bluelightai/clt-qwen3-0.6b-base-20k}.
+    20k JumpReLU cross-layer transcoder for Qwen3-0.6B-Base; used for candidate selection
+    ($\S$~4.1, $\S$~4.3). Includes the \texttt{qwen3-base-support} TransformerLens patch.
+
+  \item BlueLightAI (2025a). \textit{Feature explorer: C1 literal-\texttt{is}}
+    ($f = 20{,}001$). BlueLightAI CLT Feature Explorer.
+    \url{https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=20001}.
+
+  \item BlueLightAI (2025b). \textit{Feature explorer: C2 \texttt{=}-after-number}
+    ($f = 15{,}224$). BlueLightAI CLT Feature Explorer.
+    \url{https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=15224}.
+
+  \item BlueLightAI (2025c). \textit{Feature explorer: C3 \texttt{=}-after-variable}
+    ($f = 16{,}108$). BlueLightAI CLT Feature Explorer.
+    \url{https://qwen3.bluelightai.com/model/qwen3-0.6b-base-20k?graph=coact-0&layer=0&index=16108}.
+
+  \item BlueLightAI (2025d). \textit{clt-qwen3-1.7b-base-20k} (model card).
+    \url{https://huggingface.co/bluelightai/clt-qwen3-1.7b-base-20k}.
+    Matched 20k JumpReLU cross-layer transcoder for Qwen3-1.7B-Base.
+
+  \item Bricken, T., et al.\ (2023). \textit{Towards Monosemanticity: Decomposing Language
+    Models with Dictionary Learning}. Anthropic.
+    \url{https://transformer-circuits.pub/2023/monosemantic-features}.
+
+  \item Csord\'{a}s, R., Manning, C.~D., \& Potts, C.\ (2025). \textit{Do Language Models
+    Use Their Depth Efficiently?} arXiv:2505.13898.
+    \url{https://arxiv.org/abs/2505.13898}.
+
+  \item Elhage, N., Nanda, N., Olsson, C., Henighan, T., et al.\ (2021). \textit{A
+    Mathematical Framework for Transformer Circuits}. Anthropic.
+    \url{https://transformer-circuits.pub/2021/framework/index.html}.
+
+  \item Heimersheim, S., \& Nanda, N.\ (2024). \textit{How to use and interpret activation
+    patching}. arXiv:2404.15255. \url{https://arxiv.org/abs/2404.15255}.
+
+  \item \begin{sloppypar}Lignoski, B.\ (2025). \textit{copy-forward-adjudication} (software). GitHub.
+    \url{https://github.com/bradleyDean/copy-forward-adjudication}. Private repository;
+    email \href{mailto:bradleylignoski@gmail.com}{bradleylignoski@gmail.com} to request
+    collaborator access.\end{sloppypar}
+
+  \item Yang, A., et al.\ (2025). \textit{Qwen3 Technical Report}. arXiv:2505.09388.
+    \url{https://arxiv.org/abs/2505.09388}.
+
+  \item Zhang, F., \& Nanda, N.\ (2024). \textit{Towards Best Practices of Activation
+    Patching in Language Models: Metrics and Methods}. ICLR 2024 / arXiv:2309.16042.
+    \url{https://arxiv.org/abs/2309.16042}.
+\end{itemize}
+
+% ---- Appendix A: Implementation Details ------------------------------------
+\appendix
+\section{Implementation Details}
+
+\subsection{Phase 0b Screening: Rising-Window Score \texorpdfstring{$rw$}{rw}}
+
+For each CLT feature $f = (s, \mathrm{idx})$, the proxy $\rho_\ell^{(p)}$ from $\S$~4.3
+yields a per-prompt profile across destination layers
+$\ell \in \{s,\, s+1,\, \ldots,\, n_{\text{layers}} - 1\}$ at the target token.
+Aggregating across the prompts on which $f$ has non-zero CLT encoder activation gives a
+single mean-over-active-prompts profile
+
+\[
+  \rho_\ell(f) \;=\; \frac{1}{|\mathcal{P}_f|} \sum_{p \in \mathcal{P}_f} \rho_\ell^{(p)},
+\]
+
+where $\mathcal{P}_f$ is the set of active prompts and $L = n_{\text{layers}} - s$ is the
+profile length. The rising-window score is built in two steps.
+
+\medskip
+\noindent\textbf{Per-window trailing-vs-leading delta:} For any contiguous window $[i, j]$
+along the profile (with $0 \le i \le j < L$), let
+$m = i + \lfloor (j - i + 1) / 2 \rfloor$ be its midpoint. Define the trailing-half mean
+minus the leading-half mean as
+
+\[
+  \Delta(i, j;\, f) \;=\;
+    \overline{\rho_{m:j+1}}(f) \;-\; \overline{\rho_{i:m}}(f),
+  \qquad
+  \overline{\rho_{a:b}}(f) \;=\; \tfrac{1}{b - a}\sum_{\ell = a}^{b - 1} \rho_\ell(f).
+\]
+
+A positive $\Delta$ means the profile's mean magnitude is larger over the trailing half of
+$[i, j]$ than over the leading half, i.e.\ the profile is rising across that window.
+
+\medskip
+\noindent\textbf{Maximum over admissible windows:} Let $\mathcal{W}$ denote the set of
+contiguous windows along the profile whose length is at least $w_{\min} = 3$:
+
+\[
+  \mathcal{W} \;=\; \{\, [i, j] \;:\; 0 \le i \le j < L,\; j - i + 1 \ge w_{\min} \,\}.
+\]
+
+The rising-window score is the maximum per-window delta over $\mathcal{W}$:
+
+\[
+  rw(f) \;=\; \max_{[i, j] \,\in\, \mathcal{W}} \Delta(i, j;\, f).
+\]
+
+The $w_{\min} = 3$ floor exists so that each window is long enough for the leading and
+trailing half-means to be well-defined; under it, a single-layer spike scores $0$ and a
+flat or falling profile scores $\le 0$. The window achieving the maximum,
+$[\text{rw\_start},\, \text{rw\_end}] \in \mathcal{W}$, is recorded on the per-feature
+score and rendered as the rising window shaded in Figures 2a--c.
+
+\medskip
+\noindent\textbf{Screening tractability rationale:} With prefix sums over the profile,
+evaluating $rw$ on a single feature is $O(L^2)$ in the profile length, where
+$L \le n_{\text{layers}} = 28$. Across all ${\sim}28 \times 20{,}480 \approx 5.7 \times
+10^5$ CLT features, the entire candidate sweep finishes in seconds-to-minutes on a single
+CPU, with no base-model forward passes after the one-shot CLT encoder pass that produced
+the activations. Computing the recovery-fraction profile $\bar r_\ell$ per feature would
+require a full Phase-1 patching scan ($28$ layers $\times$ $N$ surviving pairs $\times$
+per-pair pool generation per feature), prohibitive at the candidate-pool scale. $rw$ is
+therefore used as the first-pass screen in $\S$~4.3 to surface the top-30 hit list, with
+the recovery fraction reserved for the three locked candidates that survive manual
+inspection.
+
+\subsection{Repository Layout}
+
+The full pipeline is implemented in the \texttt{reamp/} Python package and a small set of
+driver scripts (Lignoski 2025).
+
+\begin{itemize}
+  \item \textbf{Module map:}
+    \begin{sloppypar}
+    \texttt{reamp/\{model, hooks, inputs, metrics, clt, patching, path\_patching, plotting,
+    prompt\_pairs, prompt\_templates, feature\_scores\}.py}. Each module owns one stage of
+    the pipeline (model loading, hook scaffolding, input pool management, macro metrics,
+    CLT integration, single-source patching, two-stage path patching, figure rendering,
+    prompt-pair / contrast-category machinery, template generation, and per-feature scoring
+    respectively).
+    \end{sloppypar}
+
+  \item \textbf{Driver scripts:}
+    \begin{sloppypar}
+    \texttt{scripts/}\{\texttt{dump\_inputs}, \texttt{score\_features},
+    \texttt{compute\_patching\_results}, \texttt{compute\_path\_patching},
+    \texttt{render\_phase\_0a\_figures}, \texttt{render\_phase\_0b\_figures},
+    \texttt{render\_phase\_1\_figures}, \texttt{render\_phase\_2\_heatmap}\}\texttt{.py}.
+    One entry point per phase deliverable.
+    \end{sloppypar}
+\end{itemize}
+
+\subsection{Tracked Artifacts}
+
+The locked experimental state ships as a small set of files under \texttt{data/}:
+
+\begin{itemize}
+  \item \texttt{data/phase\_0a/inputs.json} --- the 53-prompt curated input pool with
+    per-prompt category labels and target-token annotations.
+  \item \texttt{data/phase\_1/candidates.json} --- the three locked candidate identifiers
+    $(s, \mathrm{idx})$ with each candidate's \texttt{auto\_interp\_label} and
+    \texttt{registered\_categories}.
+  \item \texttt{data/phase\_1/prompt\_pairs.yaml} --- per-candidate clean / corrupted pair
+    pools and contrast-category definitions.
+  \item \texttt{data/phase\_1/final\_writers.json} --- per-candidate Phase~1 outcome: peak
+    writer layer $\ell^\ast$, top-3 writer layers, and the assigned outcome label.
+\end{itemize}
+
+Per-pair logit-difference and recovery-fraction tensors are persisted as PyTorch checkpoints
+under \texttt{artifacts/} (\texttt{patching\_results.pt} for Phase~1 and
+\texttt{path\_patching\_results.pt} for Phase~2). These are reproducible end-to-end from
+the \texttt{data/} files via the driver scripts.
+
+\subsection{Experiment Tracking}
+
+Phase~0a and Phase~1 figures and per-run logs are tracked in the W\&B project
+\texttt{reamp-qwen3}. All headline figures and verdicts are reproducible from the artifacts
+above without W\&B access.
+
+
+% ---- Appendix B: Pair Construction Details ----------------------------------
+\section{Pair Construction Details}
+
+\subsection{Pair-Correctness Filter}
+
+A clean-corrupted pair is dropped if it fails any of the following token-level sanity
+checks:
+
+\begin{itemize}
+  \item \textbf{Distinct top-1 next tokens:} The base model's greedy top-1 next-token
+    prediction must differ between clean and corrupted forward passes. Otherwise
+    $D_{\text{clean}} = D_{\text{corrupted}}$, leaving the recovery-fraction denominator
+    $D_{\text{clean}} - D_{\text{corrupted}}$ degenerate (zero-divisor).
+
+  \item \textbf{Single-token answer:} The asserted answer must occupy a single token in
+    context on both sides. Multi-token continuations are rejected because the per-pair
+    recovery fraction $r^{(p)}$ ($\S$~4.3) is defined at a single target-token position.
+
+  \item \textbf{Greedy correctness:} The greedy-decoded top-1 token must match the asserted
+    answer on both sides. This rejects pairs where the model's natural completion does not
+    align with the contrast we designed.
+\end{itemize}
+
+Per-candidate kill counts from these filters are recorded in
+\texttt{correctness\_filter\_report.json}. For C2's \texttt{variable\_equals} and C3's
+\texttt{number\_equals} template families, this filter eliminated 26 of 30 generated pairs
+each, leaving $n_{\text{pairs}} = 4$ on both candidates ($\S$~4.1).
+
+\subsection{Tri-Criterion Pair Quality Verification}
+
+Each candidate is paired with one or more contrast categories: named groups of related
+clean / corrupted templates intended to activate the candidate feature on the clean side and
+not activate it on the corrupted side. For every (candidate, contrast-category) combination,
+we evaluate three pass-rate criteria on the pair pool:
+
+\begin{itemize}
+  \item \textbf{Clean activity:} the candidate's CLT encoder activation $a_f(t^\ast)$ is
+    non-zero on the clean prompt's target token.
+  \item \textbf{Corrupted inactivity:} $a_f(t^\ast)$ is zero on the corrupted prompt's
+    target token.
+  \item \textbf{Ratio:} the clean-vs-corrupted activation ratio
+    $a_f^{\text{clean}}(t^\ast) / (a_f^{\text{corrupted}}(t^\ast) + \epsilon)$ exceeds a
+    per-criterion threshold.
+\end{itemize}
+
+The composite quality score for a (candidate, category) combination is the geometric mean
+of the three pass rates over the category's pair pool. Categories scoring $\le 0.6$ are
+dropped from the experiment, and each candidate's primary category is the surviving category
+with the highest quality score. Implementation details (the \texttt{ContrastCategory}
+machinery and per-criterion thresholds) live in \texttt{reamp/prompt\_pairs.py} and
+\texttt{data/phase\_1/prompt\_pairs.yaml}.
+
+\subsection{Quality Score vs.\ Patching Variance}
+
+The quality score is computed from the \textbf{CLT encoder activations on the clean /
+corrupted prompts themselves}, before any intervention is run. It certifies that the
+candidate feature responds to the contrast as designed. It is independent of the per-pair
+outcome of activation patching at any layer, which is captured separately by the cross-pair
+standard deviation $\mathrm{std}(r_\ell^{(p)})$ across surviving pairs.
+
+Consequently a candidate can have $\text{quality\_score} = 1.00$, meaning every surviving
+pair satisfies the CLT-activity contract, and still exhibit a high cross-pair patching
+standard deviation at its peak writer layer, because pairs responded heterogeneously to the
+patch even though their inputs all activate the candidate feature as expected. C1 in
+$\S$~5.3 is an example of this situation.
+
+\end{document}

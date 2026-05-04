@@ -1,0 +1,34 @@
+# Torch is pinned to the cu121 wheel so installs on Linux hosts with
+# NVIDIA driver >=525 (CUDA <=12.2, e.g. driver 535) get a working GPU
+# build. Default PyPI torch >=2.8 ships cu128/cu130 wheels that require
+# newer drivers and silently fall back to CPU. The TransformerLens fork
+# below declares torch>=2.6, but 2.5.1 works at runtime (the Phase 0a
+# residual-decomposition sanity check passes exactly); pip will emit a
+# resolver-conflict warning that can be ignored. If running on a host
+# with a newer driver, replace with torch>=2.6 + cu124/cu126/cu128.
+torch @ https://download.pytorch.org/whl/cu121/torch-2.5.1%2Bcu121-cp311-cp311-linux_x86_64.whl ; sys_platform == "linux" and python_version == "3.11"
+transformers>=4.40
+transformer_lens @ git+https://github.com/BlueLightAI/TransformerLens.git@qwen3-base-support
+datasets>=2.19
+tokenizers>=0.19
+accelerate>=0.30
+wandb>=0.17
+einops>=0.8
+pyyaml>=6.0
+numpy>=1.24
+pandas>=2.0
+matplotlib>=3.8
+ipykernel>=6.0
+pytest>=7.0
+
+# Phase 0b: CLT loading via circuit-tracer------------------------------
+# circuit-tracer (https://github.com/safety-research/circuit-tracer) is the
+# BluelightAI-blessed CLT loader for Qwen3-Base. Its own pins on
+# transformer-lens>=2.16 would overwrite the BluelightAI TLens fork pinned
+# above, so we install circuit-tracer itself with --no-deps via
+# scripts/install_circuit_tracer.sh. The three lines below are the transitive
+# deps circuit-tracer needs that aren't already in the env (pydantic comes in
+# via wandb); they install normally as part of `pip install -e .`.
+nnsight==0.6.1
+ipywidgets>=8.1.7
+seaborn>=0.13.2
