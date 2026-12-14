@@ -51,10 +51,11 @@ An MLP Output-Level Causal Pipeline for CLTs}}
 % ---- 1. Abstract -------------------------------------------------------------
 \section{Abstract}
 
-Two independent findings observe that features in trained transformer LLMs persist or grow
-across many layers but disagree on the underlying mechanism: cross-layer transcoders (CLTs)
-and the attribution-graph methodology built on them (Ameisen et al.\ 2025) implicitly
-endorse single-MLP copy-forward (Phenomenon~1), while macro-scale evidence of
+Two independent lines of work observe that features in trained transformer LLMs persist or
+grow across many layers, and they invite different readings of the underlying mechanism:
+attribution graphs built on cross-layer transcoders (CLTs; Ameisen et al.\ 2025) are
+naturally read as single-MLP copy-forward (Phenomenon~1), although Ameisen et al.\ present
+such graphs as hypotheses about the base model, while macro-scale evidence of
 cosine-aligned late-layer MLP writes (Csord\'{a}s, Manning \& Potts 2025) is consistent with
 distributed late-layer refinement, in which many small independent MLP contributions produce
 the same residual-stream signature without requiring single-edge upstream-to-downstream MLP
@@ -119,9 +120,9 @@ grows or persists across the corresponding depth window. This definition deliber
 out what is observed: repeated aligned MLP contributions to the same feature direction,
 without specifying how those contributions are produced.
 
-This paper investigates whether each successive aligned write is causally driven by the
-earlier ones (\textbf{Phenomenon~1}) or is independently produced from shared upstream
-signal (\textbf{Phenomenon~2}).
+This paper asks whether each successive aligned write is causally driven by the earlier
+ones (\textbf{Phenomenon~1}) or is produced independently from shared upstream signal
+(\textbf{Phenomenon~2}).
 
 \subsection{Two Competing Framings}
 
@@ -132,9 +133,14 @@ the same macro-scale signatures, but they disagree about the underlying mechanis
 A late MLP, $\mathrm{MLP}_j$ reads an earlier MLP, $\mathrm{MLP}_i$'s residual write and
 writes a boosted or transformed copy of the same content.
 $\mathrm{MLP}_j$'s contribution causally depends on $\mathrm{MLP}_i$'s.
-This is the framing implied by Anthropic's Circuit Tracing line of work (Ameisen et al.\
-2025), in which cross-layer transcoders (CLTs) infer attribution-graph paths that span many
-layers and read naturally as upstream-to-downstream feature transfer.
+This is the reading that Anthropic's Circuit Tracing line of work (Ameisen et al.\ 2025)
+most naturally invites: cross-layer transcoders (CLTs) yield attribution-graph paths that
+span many layers and read naturally as upstream-to-downstream feature transfer. Ameisen et
+al.\ do not assert this mechanism for the base model. They caution that ``our replacement
+model may use different mechanisms from the underlying model'' and treat agreement on
+mechanism as a separate question (``mechanistic faithfulness'') to be checked by
+intervention. This paper takes up that check for the specific case of cross-layer
+re-amplification.
 
 \textbf{Phenomenon 2: independent / redundant recomputation.}
 Two layers $\mathrm{MLP}_i$ and $\mathrm{MLP}_j$ each independently recompute aligned
@@ -159,7 +165,7 @@ formulates claims about model behavior as sub-graphs of components whose activat
 implement that behavior (Elhage et al.\ 2021). The Phenomenon~1 vs Phenomenon~2 distinction
 is load-bearing for circuit-tracing, because it claims to specify which model components
 carry information between one another. When circuit-finding pipelines built on cross-layer
-transcoders report multi-layer feature paths, the implication is \textit{Phenomenon~1}:
+transcoders report multi-layer feature paths, a natural reading is \textit{Phenomenon~1}:
 information has flowed through the relevant MLP layers. If \textit{Phenomenon~2} were in
 fact what drives a given feature's reamplification, that reading would be wrong: the
 feature's late-layer presence would reflect redundant recomputation from shared inputs, not
@@ -197,8 +203,9 @@ it bears on interpretation.
 \begin{itemize}
   \item \textbf{Ameisen et al.\ (2025), \textit{Circuit Tracing: Revealing Computational
     Graphs in Language Models} (Anthropic).}
-    Introduces cross-layer transcoders (CLTs) and the attribution-graph methodology we
-    treat as the implicit advocate for Phenomenon~1. Our Phase~0b candidate selection uses
+    Introduces cross-layer transcoders (CLTs) and the attribution-graph methodology whose
+    natural reading corresponds to Phenomenon~1; the authors themselves present such
+    readings as hypotheses that require causal validation. Our Phase~0b candidate selection uses
     an off-the-shelf BluelightAI CLT trained in this style; our Phase~1 / Phase~2
     interventions test, per feature, whether the cross-layer structure that the CLT
     represents is causally implemented by the base model's MLPs.
@@ -363,10 +370,10 @@ distribution rather than compose new sub-results. Extrapolating this to the per-
 we expect plateaus at the writer-layer level (Q1) and few or no significant MLP-to-MLP
 edges at the source-dependency level (Q2). On this view, the late-layer cosine alignment is
 a byproduct of many small independent contributions rather than a discrete information path
-between MLPs. Ameisen et al.\ (2025)'s CLT-trained attribution graphs implicitly predict
-the opposite: at least some features should be carried by strong $i \to j$ MLP-to-MLP
-edges, since the interpretive value of a CLT-derived attribution graph depends on those
-paths corresponding to real causal transfer in the base model ($\S$~2.3).
+between MLPs. A face-value reading of CLT-derived attribution graphs (Ameisen et al.\ 2025)
+predicts the opposite: at least some features should be carried by strong $i \to j$
+MLP-to-MLP edges, since that reading treats multi-layer graph paths as real causal transfer
+in the base model ($\S$~2.3).
 
 We expected at least one of the three candidate features to register in the copy-forward
 regime, a single dominant writer layer (Q1) backed by a single dominant source-to-writer
